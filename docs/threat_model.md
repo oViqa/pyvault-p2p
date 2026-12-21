@@ -1,0 +1,62 @@
+# Threat model (academic prototype)
+
+Written on 21 Dec 2026, before the handshake implementation, as required by the spec. Every
+"Evidence" entry points to a test that exists, or is marked *planned* with its target date.
+
+## Assets
+
+1. File contents and metadata (name, size, digest).
+2. Session secrets: X25519 private keys, shared secret Z, k_s2r, k_r2s and the SAS value.
+3. The integrity of the received file and of the output directory.
+4. Availability of the small rendezvous/relay service during a demo.
+5. The user's privacy in local history: no paths, codes, SAS, IPs or tokens are stored.
+
+## Trust boundaries
+
+```
+[Sender process] ─┬─ signaling (ws/wss) ─▶ [Rendezvous] ◀─ signaling ─┬─ [Receiver process]
+                  ├─ TCP (direct) ───────────────────────────────────┤
+                  └─ wss ─▶ [Tunnel/TLS terminator] ─▶ [Relay] ◀──────┘
+   trusted endpoint          untrusted network + untrusted services           trusted endpoint
+Human channel (in person or by phone): the users compare the SAS. Assumed authentic.
+```
+
+## Adversaries and what each can see or do
+
+| Adversary | Sees | Can do | Mitigation | Evidence | Residual risk |
+|---|---|---|---|---|---|
+| Passive network observer | IPs, ports, timing, frame sizes, total volume ≈ file size | record traffic | AES-256-GCM records; metadata is encrypted | `test_crypto` (planned 23 Dec) | traffic analysis reveals approximate size and timing |
+| Active network attacker (MITM) | as above | modify, drop, replay, reorder, inject, substitute keys | commit-then-reveal SAS; AEAD with exact counters; TH in AAD | `test_handshake`, `test_security` (planned 23 Dec) | about 1-in-10^6 chance per attempt with the analysed structure; no bound claimed for our adaptation |
+| Malicious rendezvous | room codes, caps, candidates, relay tokens, client IPs | pair the wrong peers, swap candidates, DoS | SAS does not trust the server; candidate allow-list; no keys in signaling | `test_signaling`, `test_transport` | DoS; learns who talks to whom and when |
+| Malicious relay / tunnel (Cloudflare) | public keys, commitment, nonces, ciphertext sizes, timing, IPs | same as active MITM | same as MITM; outer TLS is not relied on for end-to-end security | `test_relay` + handshake tests | as MITM |
+| Unintended room joiner (guessed or stolen code) | its own session | join first | one-time code, 120 s, rate limits, SAS mismatch | `test_signaling` | gets the room if faster, but cannot pass SAS without the user's "y" |
+| Malicious authenticated peer | everything it is sent | send oversized, lying or malformed metadata, a wrong digest or a hostile file name | strict metadata validation, size caps, disk preflight, safe basename, no auto-open | `test_transfer`, `test_security` (planned 24 Dec) | can still send a harmful but well-formed file |
+| Local filesystem hazards | — | symlink redirection, name collisions, races | exclusive `.part` in the trusted dir, no-clobber publish | `test_transfer` (planned 24 Dec) | crash leftovers; no secure erasure |
+
+## Message-level threats
+
+| Threat | Control |
+|---|---|
+| modification / bit flip | GCM tag. InvalidTag closes the session. |
+| duplicate / replay | Exact expected `seq`, checked before decrypting. Keys are per session. |
+| truncation | TRANSFER_DONE carries size and chunk count. A missing final record means failure and the `.part` is deleted. |
+| reordering / gaps | Exact counter. Type-state table. |
+| delay / stall | Deadlines on every read and on the SAS prompt. |
+| disconnect mid-transfer | Session terminated. No resumption. No partial output. |
+| reflection | Role byte checked. Direction constants differ, so the nonces differ per direction. |
+| downgrade | No negotiation. Version and suite are in TH and AAD. |
+| memory exhaustion | Length validated before the read. Bounded queues (websockets max_queue = 4). One chunk in flight. |
+| disk exhaustion | Free-space preflight with a margin. A disk-full error deletes the `.part`. |
+| abuse of a public demo | Access secret in the first message, 64 MiB relay cap, 2 sessions, rate limits, short tunnel lifetime. |
+
+## Assumptions
+
+* Both endpoints run unmodified code on uncompromised machines.
+* The users really compare all six digits over an authentic channel and answer honestly.
+* The OS CSPRNG (`secrets`, `os.urandom`) and the `cryptography` library are correct.
+
+## Out of scope
+
+Endpoint malware, coerced acceptance, a compromised comparison channel, anonymity, full
+traffic-analysis resistance, guaranteed availability, persistent identities, and secure
+erasure of Python memory (references are dropped promptly, but erasure is not guaranteed).
