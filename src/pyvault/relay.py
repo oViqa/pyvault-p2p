@@ -1,0 +1,172 @@
+"""Live relay (/relay): joins exactly two authorized WebSocket legs and forwards frames.
+
+What the relay can see: public handshake values, frame lengths and types, record counters,
+timing, byte volume and client addresses. What it cannot see: private keys, derived keys,
+the SAS, file names, metadata or contents (all inside AES-GCM records). It stores nothing.
+
+Admission: the first message on a leg must be a text ``relay_auth`` carrying a single-use,
+short-lived random token that the rendezvous delivered over the protected signaling channel.
+The relay never opens outbound connections, so a client cannot make it reach an arbitrary host.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import secrets
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from websockets.asyncio.server import ServerConnection
+from websockets.exceptions import ConnectionClosed
+
+from .config import RELAY_TOKEN_BYTES, SIGNAL_VERSION, ServerLimits
+from .exceptions import ProtocolError
+from .protocol import decode_frame
+
+log = logging.getLogger("pyvault.relay")
+AUTH_TIMEOUT_S = 10.0
+Clock = Callable[[], float]
+
+
+@dataclass
+class RelaySession:
+    sid: int
+    issued: float
+    legs: dict[str, ServerConnection] = field(default_factory=dict)
+    both: asyncio.Event = field(default_factory=asyncio.Event)
+    done: asyncio.Event = field(default_factory=asyncio.Event)
+    bytes_forwarded: int = 0
+    last_activity: float = 0.0
+
+
+class RelayRegistry:
+    def __init__(self, limits: ServerLimits, clock: Clock = time.monotonic) -> None:
+        self.limits, self.clock = limits, clock
+        self._tokens: dict[str, tuple[RelaySession, str]] = {}
+        self._sessions: dict[int, RelaySession] = {}
+        self._next = 0
+
+    # -- issuing ---------------------------------------------------------------------------
+    def _purge(self) -> None:
+        now = self.clock()
+        for tok, (sess, _) in list(self._tokens.items()):
+            if now - sess.issued >= self.limits.relay_token_lifetime_s:
+                del self._tokens[tok]
+        for sid, sess in list(self._sessions.items()):
+            if not sess.legs and now - sess.issued >= self.limits.relay_token_lifetime_s:
+                del self._sessions[sid]
+
+    def revoke(self, tokens: tuple[str, str]) -> None:
+        """Withdraw unused tokens (e.g. the peers chose direct). Active legs are untouched."""
+        for tok in tokens:
+            entry = self._tokens.pop(tok, None)
+            if entry and not entry[0].legs:
+                self._sessions.pop(entry[0].sid, None)
+
+    def issue_pair(self) -> tuple[str, str] | None:
+        """Return (sender_token, receiver_token), or None when the relay is at capacity."""
+        self._purge()
+        if len(self._sessions) >= self.limits.max_relay_sessions:
+            return None
+        self._next += 1
+        sess = RelaySession(self._next, self.clock())
+        self._sessions[sess.sid] = sess
+        s_tok = secrets.token_urlsafe(RELAY_TOKEN_BYTES)
+        r_tok = secrets.token_urlsafe(RELAY_TOKEN_BYTES)
+        self._tokens[s_tok] = (sess, "S")
+        self._tokens[r_tok] = (sess, "R")
+        return s_tok, r_tok
+
+    @property
+    def active_sessions(self) -> int:
+        return len(self._sessions)
+
+    @property
+    def outstanding_tokens(self) -> int:
+        return len(self._tokens)
+
+    # -- serving ---------------------------------------------------------------------------
+    async def handle(self, conn: ServerConnection) -> None:
+        sess: RelaySession | None = None
+        try:
+            async with asyncio.timeout(AUTH_TIMEOUT_S):
+                raw = await conn.recv()
+            sess, role = self._admit(raw)
+            sess.legs[role] = conn
+            if len(sess.legs) == 2:
+                sess.last_activity = self.clock()
+                sess.both.set()
+            remaining = self.limits.relay_token_lifetime_s - (self.clock() - sess.issued)
+            try:
+                async with asyncio.timeout(max(remaining, 0.0)):
+                    await sess.both.wait()
+            except TimeoutError:
+                await _send(conn, {"type": "error", "code": "peer_absent"})
+                return
+            await _send(conn, {"type": "relay_ready"})
+            other = sess.legs["R" if role == "S" else "S"]
+            await self._pump(sess, conn, other)
+        except (ProtocolError, ValueError):
+            await _send(conn, {"type": "error", "code": "bad_relay_message"})
+        except TimeoutError:
+            await _send(conn, {"type": "error", "code": "timeout"})
+        except ConnectionClosed:
+            pass
+        finally:
+            if sess is not None:
+                sess.done.set()
+                for leg in list(sess.legs.values()):
+                    await leg.close()  # either leg leaving closes both
+                self._sessions.pop(sess.sid, None)
+            await conn.close()
+
+    def _admit(self, raw: str | bytes) -> tuple[RelaySession, str]:
+        if not isinstance(raw, str) or len(raw) > 512:
+            raise ProtocolError("relay auth must be a short text message")
+        msg = json.loads(raw)
+        if (
+            not isinstance(msg, dict)
+            or set(msg) != {"v", "type", "token"}
+            or msg["v"] != SIGNAL_VERSION
+            or msg["type"] != "relay_auth"
+            or not isinstance(msg["token"], str)
+        ):
+            raise ProtocolError("bad relay auth")
+        self._purge()
+        entry = self._tokens.pop(msg["token"], None)  # single use
+        if entry is None:
+            raise ProtocolError("unknown or expired token")
+        sess, role = entry
+        if role in sess.legs or sess.done.is_set():
+            raise ProtocolError("leg already joined")
+        return sess, role
+
+    async def _pump(self, sess: RelaySession, src: ServerConnection, dst: ServerConnection) -> None:
+        """Forward binary frames src -> dst with backpressure, caps and an idle deadline."""
+        while not sess.done.is_set():
+            idle_left = self.limits.relay_idle_timeout_s - (self.clock() - sess.last_activity)
+            if idle_left <= 0:
+                raise TimeoutError
+            try:
+                async with asyncio.timeout(idle_left):
+                    msg = await src.recv()
+            except TimeoutError:
+                continue  # re-check: the other direction may have been active
+            if isinstance(msg, str):
+                raise ProtocolError("text after relay admission")
+            decode_frame(msg)  # exact internal length and type-size consistency
+            sess.bytes_forwarded += len(msg)
+            if sess.bytes_forwarded > self.limits.relay_byte_cap:
+                raise ProtocolError("relay byte cap reached")
+            sess.last_activity = self.clock()
+            await dst.send(msg)  # awaits the write buffer draining: backpressure
+
+
+async def _send(conn: ServerConnection, payload: dict[str, object]) -> None:
+    try:
+        await conn.send(json.dumps({"v": SIGNAL_VERSION, **payload}, separators=(",", ":")))
+    except ConnectionClosed:
+        pass

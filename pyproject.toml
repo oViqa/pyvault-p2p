@@ -1,0 +1,65 @@
+[project]
+name = "pyvault-p2p"
+version = "0.1.0"
+description = "Academic prototype: end-to-end encrypted one-file P2P transfer with direct TCP and a live WebSocket relay"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "cryptography>=44",
+    "websockets>=14",
+    "typer>=0.12",
+    "rich>=13",
+]
+
+[project.optional-dependencies]
+gui = ["PySide6>=6.7"]
+
+[project.scripts]
+pyvault = "pyvault.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "hypothesis>=6",
+    "psutil>=6",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "bandit>=1.8",
+    "pip-audit>=2.7",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pyvault"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "--strict-markers"
+markers = [
+    "slow: long-running tests (large files, benchmarks)",
+    "external: needs infrastructure outside this machine (tunnel, second device)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC"]
+ignore = ["S101", "ASYNC109"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "B011"]
+"benchmarks/**" = ["S"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src/pyvault"]

@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+dist/
+build/
+*.egg-info/
+*.part
+received/
+*.db
+*.sqlite3
+benchmarks/fixtures/
+benchmarks/results/*.raw
+.env
