@@ -1,37 +1,193 @@
 # PyVaultP2P
 
-**Academic prototype**, not production software. It sends one file between two online users,
-end-to-end encrypted (X25519 + HKDF-SHA256 + AES-256-GCM, with a 6-digit SAS that both users
-compare). It uses direct TCP when the peers can reach each other, otherwise a live WebSocket
-relay that stores nothing.
+**Send one file between two computers, end-to-end encrypted, over a direct connection or a live
+relay that stores nothing.** Written in Python with `asyncio`, `websockets` and `cryptography`.
 
-> Status (21 Dec 2026): pairing, relay, transports and a connectivity probe work and are
-> tested. **Encrypted file transfer (`send` / `receive`) is not implemented yet.** See
-> [docs/status.md](docs/status.md).
+> **Academic prototype, not production software.**
+> Status (21 Dec 2026): pairing, the relay, both transports and a connectivity probe work and
+> are tested (69 tests). **Encryption and file transfer (`send` / `receive`) are not
+> implemented yet.** See [What works today](#what-works-today).
+
+---
+
+## How it works
+
+```
+            ┌───────────────────── pyvault serve ─────────────────────┐
+            │  /signal  = meeting desk: rooms and 6-digit codes       │
+            │  /relay   = forwarding counter: copies frames, stores   │
+            │             nothing                                     │
+            │  /healthz = health check, answers "ok"                  │
+            └─────────────────────────────────────────────────────────┘
+                 ▲   JSON pairing messages only     ▲
+                 │                                  │
+           Sender (host)  ════ direct TCP ════  Receiver (join)
+                         (or through /relay if direct fails)
+```
+
+1. The sender asks the service for a room and gets a code such as `739-412`.
+2. The sender tells the receiver the code (aloud, by message…).
+3. The receiver joins with the code. The room is consumed and can never be reused.
+4. The receiver tries a direct TCP connection; if that fails, both connect to the relay.
+5. *(Planned)* Both sides run an X25519 handshake and compare a 6-digit safety code (SAS), then
+   the file travels in AES-256-GCM encrypted 64 KiB chunks and is verified with SHA-256.
+
+The service never sees keys, file names, sizes or contents. The relay only forwards frames.
+
+## What works today
+
+| Feature | Status |
+|---|---|
+| Binary framing with strict, bounded parsing | ✅ implemented and tested |
+| Rendezvous: one-time 6-digit rooms, expiry, rate limits, strict JSON | ✅ implemented and tested |
+| Live relay: single-use tokens, byte cap, idle timeout, cleanup | ✅ implemented and tested |
+| Direct TCP and relay transports, auto fallback before any handshake | ✅ implemented and tested |
+| Demo access secret for a public tunnel | ✅ implemented and tested |
+| Connectivity probe (`pyvault probe`): synthetic, **unencrypted** data | ✅ works on one machine |
+| Two different networks, Windows | ⏳ not verified yet |
+| Handshake, SAS, encryption (`crypto_engine.py`, `handshake.py`) | 🔜 planned |
+| File transfer, `send` / `receive` | 🔜 planned |
+| Opt-in SQLite history, optional GUI | 🔜 planned |
 
 ## Install
 
-```
-uv sync --locked            # or: python -m venv .venv && .venv/bin/pip install -e .
-uv run pyvault --help
-```
+Requires Python ≥ 3.11 and [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
-## Five-minute local smoke test (three terminals)
-
-```
-uv run pyvault serve                       # terminal 1
-uv run pyvault probe host                  # terminal 2: prints "Room code: 123-456"
-uv run pyvault probe join 123-456          # terminal 3
+```bash
+git clone https://github.com/oViqa/pyvault-p2p.git
+cd pyvault-p2p
+uv sync --locked
+uv run pyvault --version        # pyvault 0.1.0
 ```
 
-Both probe terminals print `PROBE OK path=direct ...`. Add `--transport relay` to both probe
-commands to exercise the relay. The probe data is unencrypted synthetic filler.
+## Try it on one machine
 
-Two networks: [docs/demo.md](docs/demo.md). Protocol: [docs/protocol.md](docs/protocol.md).
-Threat model: [docs/threat_model.md](docs/threat_model.md). Costs: [docs/costs.md](docs/costs.md).
+The probe proves that two peers can pair and exchange data. It sends random filler, **not
+encrypted and not a file**.
 
-## Configuration precedence
+`pyvault serve` keeps its terminal busy, so use **three terminals**:
 
-`--server` option, then the `PYVAULT_SERVER` environment variable, then `ws://127.0.0.1:8765`.
-The demo access secret comes only from a hidden prompt (`--access-prompt`) or from
-`PYVAULT_DEMO_SECRET`, never from a URL or a command argument.
+```bash
+# terminal 1: the service (Ctrl+C to stop)
+uv run pyvault serve
+
+# terminal 2: the host; it prints "Room code: XXX-XXX"
+uv run pyvault probe host
+
+# terminal 3: the joiner; use the code terminal 2 printed
+uv run pyvault probe join XXX-XXX
+```
+
+Both sides print `PROBE OK path=direct ... sha256=<same value>`. Matching hashes mean the same
+bytes went both ways.
+
+<details>
+<summary>Same thing from a single terminal</summary>
+
+```bash
+uv run pyvault serve > /tmp/pv-serve.log 2>&1 &
+sleep 2
+uv run pyvault probe host > /tmp/pv-host.log 2>&1 &
+sleep 2
+CODE=$(grep -oE '[0-9]{3}-[0-9]{3}' /tmp/pv-host.log | head -1)
+uv run pyvault probe join "$CODE"
+cat /tmp/pv-host.log
+pkill -f "pyvault serve"
+```
+</details>
+
+**Force the relay:** add `--transport relay` to **both** `probe` commands. You should see
+`path=relay`.
+
+**With an access secret** (how the public demo runs):
+
+```bash
+uv run python -c "import secrets; print(secrets.token_urlsafe(24))"   # make a secret
+uv run pyvault serve --public-demo                                     # asks for it
+uv run pyvault probe host --transport relay --access-prompt
+uv run pyvault probe join XXX-XXX --transport relay --access-prompt
+```
+
+The secret is only accepted at a hidden prompt or from `PYVAULT_DEMO_SECRET`, never as a
+command argument. A wrong secret is refused with `rendezvous refused: access_denied`.
+
+**Two networks:** expose the service with a free Cloudflare Quick Tunnel and pass
+`--server wss://<random>.trycloudflare.com`. Step by step: [docs/demo.md](docs/demo.md).
+
+### Commands
+
+```
+pyvault serve [--host 127.0.0.1] [--port 8765] [--public-demo]
+pyvault probe host [--server URL] [--transport auto|direct|relay] [--access-prompt]
+                   [--bind IP] [--advertise IP] [--frames N] [--size BYTES]
+pyvault probe join CODE [--server URL] [--transport auto|direct|relay] [--access-prompt]
+                        [--allow-direct-net CIDR]...
+```
+
+Server URL precedence: `--server`, then `PYVAULT_SERVER`, then `ws://127.0.0.1:8765`.
+
+### Common mistakes
+
+| You see | Cause |
+|---|---|
+| `No such command 'host'` | It's `pyvault probe host`, not `pyvault host` |
+| `rendezvous refused: room_unavailable` | Wrong code, already used, or more than 120 s old |
+| `cannot reach rendezvous service` | `pyvault serve` isn't running, or the URL uses `https://` instead of `wss://` |
+| `address already in use` | Another `pyvault serve` is running: `pkill -f "pyvault serve"` |
+| Browser shows `not found` at `http://127.0.0.1:8765/` | Normal: it's a WebSocket service. Try `/healthz` |
+
+## Development
+
+```bash
+uv sync --locked --group dev
+uv run pytest -q -m "not slow and not external"        # fast offline suite
+uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run bandit -q -r src/pyvault
+```
+
+Test markers: `slow` (large files, benchmarks) and `external` (needs a tunnel or a second
+device) are skipped by default.
+
+## Project layout
+
+```
+src/pyvault/
+  config.py            limits, timeouts, defaults
+  exceptions.py        error families and exit codes
+  protocol.py          wire v2 frame layout and bounded parsing
+  signaling_server.py  /signal rendezvous + web server routing
+  signaling_client.py  peer side of signaling
+  relay.py             /relay token-gated frame forwarder
+  transport.py         direct TCP and relay transports, path selection
+  diagnostics.py       connectivity probe (unencrypted)
+  cli.py               the `pyvault` command
+tests/                 protocol, signaling, relay and transport tests
+docs/                  design, protocol, threat model, decisions, guides
+```
+
+## Documentation
+
+| Document | What's in it |
+|---|---|
+| [docs/CODE_WALKTHROUGH.md](docs/CODE_WALKTHROUGH.md) | **Start here:** beginner-friendly, file-by-file explanation of the code |
+| [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md) | What was built, when, why, and how it was verified |
+| [docs/architecture.md](docs/architecture.md) | Components, trust boundaries, sequence diagrams |
+| [docs/protocol.md](docs/protocol.md) | Wire protocol v2 specification |
+| [docs/threat_model.md](docs/threat_model.md) | Attackers, assets and mitigations |
+| [docs/decisions/](docs/decisions/) | Architecture decision records |
+| [docs/demo.md](docs/demo.md) | Two-network demo runbook |
+| [docs/status.md](docs/status.md) | Current status and open risks |
+| [docs/costs.md](docs/costs.md) | Why it costs nothing to run |
+
+## Security design (summary)
+
+- Only standard primitives from `cryptography`: X25519, HKDF-SHA256, AES-256-GCM, HMAC.
+- No plaintext fallback and no "skip verification" option; relay fallback only before the
+  handshake starts.
+- Every read is bounded and has a deadline; lengths are validated before a body is read.
+- Signaling carries no handshake bytes, file names, sizes, hashes or keys.
+
+This is an academic project and has not had a professional security audit.
+
+## License
+
+MIT (declared in `pyproject.toml`).
