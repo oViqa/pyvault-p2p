@@ -23,5 +23,5 @@ Updated: 21 Dec 2026, end of milestone 1.
 - Windows compatibility (nothing has run on Windows yet).
 - Two-network reachability.
 - WebSocket through a Quick Tunnel.
-- Python 3.11 clean install.
+- Python 3.11: the full suite passes in a fresh 3.11.18 venv from the lock (69 passed). A clean install from the zip on your machines is not verified yet.
 - `.claude/agents` loading: `claude agents --json` here returned `[]`. That command may list sessions, not definitions. Check with `/agents` in an interactive Claude Code session.
