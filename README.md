@@ -45,7 +45,8 @@ The service never sees keys, file names, sizes or contents. The relay only forwa
 | Direct TCP and relay transports, auto fallback before any handshake | ✅ implemented and tested |
 | Demo access secret for a public tunnel | ✅ implemented and tested |
 | Connectivity probe (`pyvault probe`): synthetic, **unencrypted** data | ✅ works on one machine |
-| Two different networks, Windows | ⏳ not verified yet |
+| Windows 11 (test suite, and probes with WSL2 on the same PC) | ✅ verified 22 Dec |
+| Two computers on different networks | ⏳ not verified yet |
 | Handshake, SAS, encryption (`crypto_engine.py`, `handshake.py`) | 🧪 implemented and tested; not in the CLI, review pending |
 | File transfer, `send` / `receive` | 🔜 planned |
 | Opt-in SQLite history, optional GUI | 🔜 planned |

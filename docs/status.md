@@ -8,6 +8,12 @@ Updated: 22 Dec 2026, crypto milestone (M2) implemented, design review pending.
 - `uv run bandit -q -r src/pyvault`: no issues. `uv run pip-audit`: no known vulnerabilities (the local project itself is not on PyPI, so it is not audited).
 - `pyvault serve` + `probe host/join` in relay, direct and auto modes on loopback: PROBE OK.
 
+**Windows 11 check (22 Dec 2026, CPython 3.12.16, same PC as WSL2):**
+- `python -m pytest -q`: 131 passed. `python -m mypy`: no issues.
+- Windows <-> WSL2 probes: relay in both directions, direct in both directions, auto: PROBE OK.
+- Handshake and one encrypted 64 KiB record over the relay, each side as sender once: OK.
+- This is one computer with a virtual network, **not** the two-network test.
+
 **Earlier manual checks (21 Dec 2026):**
 - Manual: `pyvault serve` + `pyvault probe host/join` in relay, direct and auto modes on loopback: PROBE OK. `--public-demo` with an access secret: OK. A wrong or missing secret is refused with `access_denied`.
 
@@ -25,7 +31,7 @@ Updated: 22 Dec 2026, crypto milestone (M2) implemented, design review pending.
 - The handshake is implemented but its adaptation is still unreviewed (ADR-003).
 
 **Unverified claims:**
-- Windows compatibility (nothing has run on Windows yet).
+- Windows on a separate physical PC (so far only this PC's Windows 11 and its WSL2, see below).
 - Two-network reachability.
 - WebSocket through a Quick Tunnel.
 - Python 3.11: the full suite passes in a fresh 3.11.18 venv from the lock (69 passed). A clean install from the zip on your machines is not verified yet.

@@ -75,22 +75,22 @@ async def probe_host(
             await sig.leave()
         report(f"path established: {transport.kind}")
         h = hashlib.sha256()
-        t0 = time.monotonic()
+        t0 = time.perf_counter()
         rtt = 0.0
         try:
             for i in range(frames):
                 body = _synthetic(i, size)
                 h.update(body)
-                t_send = time.monotonic()
+                t_send = time.perf_counter()
                 await transport.send_frame(body)
                 echo = await transport.receive_frame(timeout=30)
                 if i == 0:
-                    rtt = (time.monotonic() - t_send) * 1000
+                    rtt = (time.perf_counter() - t_send) * 1000
                 if echo != body:
                     raise IntegrityError("echo differs from what was sent")
         finally:
             await transport.close()
-        elapsed = time.monotonic() - t0
+        elapsed = time.perf_counter() - t0
         return ProbeResult(transport.kind, frames, frames * len(body), rtt, elapsed, h.hexdigest())
     finally:
         if listener is not None:
@@ -115,7 +115,7 @@ async def probe_join(
     report(f"path established: {transport.kind}")
     h = hashlib.sha256()
     total = 0
-    t0 = time.monotonic()
+    t0 = time.perf_counter()
     try:
         for _ in range(frames):
             body = await transport.receive_frame(timeout=30)
@@ -124,4 +124,4 @@ async def probe_join(
             await transport.send_frame(body)
     finally:
         await transport.close()
-    return ProbeResult(transport.kind, frames, total, 0.0, time.monotonic() - t0, h.hexdigest())
+    return ProbeResult(transport.kind, frames, total, 0.0, time.perf_counter() - t0, h.hexdigest())

@@ -620,7 +620,7 @@ return await RelayTransport.open(server, token)
 
   Both print `sha256=<first 16 hex chars>`. If they match, the same bytes went both ways.
 - **Concepts:** `hashlib.sha256()` with `.update()` (incremental hashing, the same technique
-  `file_manager.py` will use on big files), `time.monotonic()` (a clock that never jumps
+  `file_manager.py` will use on big files), `time.perf_counter()` (a precise clock that never jumps
   backwards), callbacks (`report`, `on_room` are functions passed in, so this module doesn't
   depend on the CLI).
 

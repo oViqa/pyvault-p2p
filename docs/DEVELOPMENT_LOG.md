@@ -200,6 +200,30 @@ connection instead of a refusal. Fixed; it was never accepted as a confirmation.
 
 ---
 
+## Session — First Windows run   (22 Dec 2026)
+
+**Goal:** run PyVault on Windows and between Windows and Linux while no second PC is available.
+
+**Verification (Windows 11 build 26300, CPython 3.12.16; WSL2, CPython 3.12; one computer):**
+
+| Case | Result |
+|---|---|
+| Windows: `pytest -q` / `mypy` | 131 passed / no issues |
+| Relay probe, Windows host, then WSL host | `PROBE OK path=relay`, same digest on both sides |
+| Direct probe, WSL host, then Windows host | `PROBE OK path=direct`, same digest on both sides |
+| Auto probe, Windows host | `PROBE OK path=direct` |
+| Handshake + one 64 KiB encrypted record over the relay, both directions | OK |
+
+The handshake cases used a throwaway script that approves automatically; no person compared
+the safety codes.
+
+**Problems found:** `first_rtt_ms` showed 0.0 on Windows because `time.monotonic()` is coarse
+there. The probe now uses `time.perf_counter()`.
+
+**Not proven:** two computers, two networks, NAT or a tunnel.
+
+---
+
 ## Upcoming milestones (from `docs/implementation_plan.md`, not done yet)
 
 | Milestone | Date | Content | Exit evidence |
