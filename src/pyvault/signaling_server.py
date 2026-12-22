@@ -41,6 +41,7 @@ from .config import (
     SIGNAL_VERSION,
     ServerLimits,
 )
+from .exceptions import UsageError
 from .relay import RelayRegistry
 
 log = logging.getLogger("pyvault.server")
@@ -155,8 +156,9 @@ def check_access(msg: dict[str, Any], secret: str | None) -> None:
     if secret is None:
         return
     given = msg.get("access")
+    # surrogatepass: JSON may carry a lone surrogate (\ud800), which strict UTF-8 cannot encode.
     if not isinstance(given, str) or not hmac.compare_digest(
-        given.encode("utf-8"), secret.encode("utf-8")
+        given.encode("utf-8", "surrogatepass"), secret.encode("utf-8", "surrogatepass")
     ):
         raise BadMessage("access_denied")
 
@@ -449,6 +451,9 @@ async def start_server(
 
 
 async def run_forever(host: str, port: int, limits: ServerLimits, demo_secret: str | None) -> None:
-    server, _, _ = await start_server(host, port, limits, demo_secret)
+    try:
+        server, _, _ = await start_server(host, port, limits, demo_secret)
+    except OSError as exc:
+        raise UsageError(f"cannot listen on {host}:{port}: {exc.strerror or exc}") from exc
     async with server:
         await server.serve_forever()

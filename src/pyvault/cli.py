@@ -14,12 +14,16 @@ import typer
 
 from . import __version__
 from .config import DEMO_SECRET_ENV, PUBLIC_DEMO_RELAY_BYTE_CAP, ServerLimits, resolve_server
-from .exceptions import ExitCode, PyVaultError, UsageError
+from .exceptions import ExitCode, PyVaultError
 from .signaling_server import format_room_code, normalize_room_code
 from .transport import Mode
 
+# show_locals stays off: a crash traceback must never print the demo secret or, later, keys.
 app = typer.Typer(
-    add_completion=False, no_args_is_help=True, help="PyVaultP2P (academic prototype)"
+    add_completion=False,
+    no_args_is_help=True,
+    pretty_exceptions_show_locals=False,
+    help="PyVaultP2P (academic prototype)",
 )
 probe_app = typer.Typer(
     no_args_is_help=True,
@@ -74,10 +78,17 @@ AccessOpt = Annotated[
 ]
 
 
+def _is_loopback(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:  # a name such as "localhost" could resolve to anything
+        return False
+
+
 def _mode(value: str) -> Mode:
     if value in ("auto", "direct", "relay"):
         return cast(Mode, value)
-    raise UsageError("--transport must be auto, direct or relay")
+    raise typer.BadParameter("--transport must be auto, direct or relay")
 
 
 @app.command()
@@ -99,7 +110,7 @@ def serve(
     limits = ServerLimits()
     secret: str | None = None
     if public_demo:
-        if not ipaddress.ip_address(host).is_loopback:
+        if not _is_loopback(host):
             raise typer.BadParameter("--public-demo keeps the origin on loopback; use 127.0.0.1")
         secret = os.environ.get(DEMO_SECRET_ENV) or getpass.getpass(
             "Set the demo access secret (hidden): "

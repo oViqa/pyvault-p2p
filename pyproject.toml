@@ -7,7 +7,7 @@ requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = [
     "cryptography>=44",
-    "websockets>=14",
+    "websockets>=16",
     "typer>=0.12",
     "rich>=13",
 ]
@@ -50,6 +50,9 @@ markers = [
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+
+[tool.ruff.format]
+exclude = ["*.md"]  # teaching snippets keep their aligned comments
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC"]

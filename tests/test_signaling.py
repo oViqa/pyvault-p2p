@@ -177,3 +177,9 @@ async def test_access_secret_enforced(make_server) -> None:
             await s.register(["relay"], [])
     async with SignalingClient(srv.url, access="correct horse battery staple") as s:
         assert len(await s.register(["relay"], [])) == 6
+
+
+async def test_access_with_lone_surrogate_is_denied_cleanly(make_server) -> None:
+    srv = await make_server(secret="correct horse battery staple")
+    payload = '{"v":1,"type":"register","caps":["relay"],"access":"\\ud800"}'
+    assert (await _raw_exchange(srv.url, payload))["code"] == "access_denied"
