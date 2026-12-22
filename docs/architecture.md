@@ -26,8 +26,8 @@ flowchart LR
   REL <-->|wss: v2 frames| TR2
 ```
 
-`peer_transfer`, `handshake`, `crypto_engine` and `file_manager` are planned for 23 and 24
-Dec. The other modules exist and are tested.
+`peer_transfer` and `file_manager` are planned for 24 Dec. The other modules exist and are
+tested; `handshake` and `crypto_engine` are not used by any CLI command yet.
 
 ## Trust boundaries
 

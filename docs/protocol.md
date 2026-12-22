@@ -1,8 +1,8 @@
 # PyVault wire v2 and signaling v1
 
 Status: **frozen for implementation on 21 Dec 2026** (approved architecture, ADR-002/003).
-Framing, signaling and relay are implemented and tested. Handshake and records are specified
-here and get implemented on 23 Dec. Nothing in this document claims a security proof for the
+Framing, signaling and relay are implemented and tested. Handshake and records were
+implemented on 22 Dec (`handshake.py`, `crypto_engine.py`); their design review is pending. Nothing in this document claims a security proof for the
 adapted handshake (see ADR-003).
 
 ## 1. Original requirements and approved changes
@@ -57,7 +57,8 @@ frame = uint32_be(body_length) || body          body_length excludes the 4 prefi
   and suite match exactly. There is no negotiation: v2/suite 1 or abort. Version and suite are
   also inside TH, so a downgrade would change the keys and make SAS_CONFIRM fail.
 * Public keys are raw 32-byte X25519. `X25519PublicKey.from_public_bytes` checks the length.
-  An all-zero shared secret aborts.
+  An all-zero shared secret aborts. A peer key equal to our own key (reflection) also aborts;
+  this check was added on 22 Dec and changes no bytes on the wire.
 * `N_S` and `N_R` are fresh 32-byte `secrets.token_bytes` values. Each attempt also uses a fresh
   key pair.
 

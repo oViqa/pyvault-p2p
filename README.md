@@ -4,9 +4,9 @@
 relay that stores nothing.** Written in Python with `asyncio`, `websockets` and `cryptography`.
 
 > **Academic prototype, not production software.**
-> Status (21 Dec 2026): pairing, the relay, both transports and a connectivity probe work and
-> are tested (69 tests). **Encryption and file transfer (`send` / `receive`) are not
-> implemented yet.** See [What works today](#what-works-today).
+> Status (22 Dec 2026): pairing, the relay, both transports and a connectivity probe work and
+> are tested (131 tests). The encrypted handshake exists as a tested library, but **file transfer
+> (`send` / `receive`) is not implemented yet, so no command encrypts anything today.** See [What works today](#what-works-today).
 
 ---
 
@@ -29,7 +29,8 @@ relay that stores nothing.** Written in Python with `asyncio`, `websockets` and 
 2. The sender tells the receiver the code (aloud, by message…).
 3. The receiver joins with the code. The room is consumed and can never be reused.
 4. The receiver tries a direct TCP connection; if that fails, both connect to the relay.
-5. *(Planned)* Both sides run an X25519 handshake and compare a 6-digit safety code (SAS), then
+5. *(Library ready, no command yet)* Both sides run an X25519 handshake and compare a 6-digit
+   safety code (SAS), then *(planned)*
    the file travels in AES-256-GCM encrypted 64 KiB chunks and is verified with SHA-256.
 
 The service never sees keys, file names, sizes or contents. The relay only forwards frames.
@@ -45,7 +46,7 @@ The service never sees keys, file names, sizes or contents. The relay only forwa
 | Demo access secret for a public tunnel | ✅ implemented and tested |
 | Connectivity probe (`pyvault probe`): synthetic, **unencrypted** data | ✅ works on one machine |
 | Two different networks, Windows | ⏳ not verified yet |
-| Handshake, SAS, encryption (`crypto_engine.py`, `handshake.py`) | 🔜 planned |
+| Handshake, SAS, encryption (`crypto_engine.py`, `handshake.py`) | 🧪 implemented and tested; not in the CLI, review pending |
 | File transfer, `send` / `receive` | 🔜 planned |
 | Opt-in SQLite history, optional GUI | 🔜 planned |
 
@@ -133,7 +134,7 @@ Server URL precedence: `--server`, then `PYVAULT_SERVER`, then `ws://127.0.0.1:8
 | `No such command 'host'` | It's `pyvault probe host`, not `pyvault host` |
 | `rendezvous refused: room_unavailable` | Wrong code, already used, or more than 120 s old |
 | `cannot reach rendezvous service` | `pyvault serve` isn't running, or the URL uses `https://` instead of `wss://` |
-| `address already in use` | Another `pyvault serve` is running: `pkill -f "pyvault serve"` |
+| `cannot listen on ... address already in use` | Another `pyvault serve` is running: `pkill -f "pyvault serve"` |
 | Browser shows `not found` at `http://127.0.0.1:8765/` | Normal: it's a WebSocket service. Try `/healthz` |
 
 ## Development
@@ -156,11 +157,13 @@ src/pyvault/
   protocol.py          wire v2 frame layout and bounded parsing
   signaling_server.py  /signal rendezvous + web server routing
   signaling_client.py  peer side of signaling
+  crypto_engine.py     X25519, commitment, SAS, key derivation, AES-GCM records
+  handshake.py         key exchange, SAS confirmation, secure session
   relay.py             /relay token-gated frame forwarder
   transport.py         direct TCP and relay transports, path selection
   diagnostics.py       connectivity probe (unencrypted)
   cli.py               the `pyvault` command
-tests/                 protocol, signaling, relay and transport tests
+tests/                 protocol, signaling, relay, transport, crypto, handshake and CLI tests
 docs/                  design, protocol, threat model, decisions, guides
 ```
 

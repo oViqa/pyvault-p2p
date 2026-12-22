@@ -65,12 +65,12 @@ manual run by the author also gave `PROBE OK path=direct`.
 | Direct TCP and relay transports with the same interface | `transport.py` | `tests/test_transport.py` |
 | Auto mode: direct first, relay fallback *before* any handshake | `transport.py` | `test_auto_falls_back_to_relay_when_direct_unreachable` |
 | Connectivity probe (synthetic, **unencrypted** echo) | `diagnostics.py` | `test_probe_paths` + manual runs |
-| CLI `serve`, `probe host`, `probe join` | `cli.py` | manual runs only (see 1.2) |
+| CLI `serve`, `probe host`, `probe join` | `cli.py` | `tests/test_cli.py` (argument and error exits, since 22 Dec) + manual runs |
 
 ### 1.2 Implemented but not tested (or only by hand)
 
-- **The CLI itself** has no automated test (`tests/test_cli.py` does not exist). Exit codes and
-  messages were only checked by hand.
+- **The CLI's success paths** (`probe host` / `probe join` printing `PROBE OK`) and Ctrl+C are
+  only checked by hand. Usage and error exit codes are tested in `tests/test_cli.py`.
 - **Two different networks** through the Cloudflare tunnel: never run (planned 22 Dec,
   `docs/demo.md`).
 - **LAN direct mode** with `--bind`, `--advertise`, `--allow-direct-net`: never run on a real LAN.
@@ -90,12 +90,12 @@ manual run by the author also gave `PROBE OK path=direct`.
 - Requirements FR1, FR2, FR4 (`docs/requirements.md`) are partial: pairing and paths work, file
   handling does not exist.
 
-### 1.4 Only planned (no code exists)
+### 1.4 Not usable from the CLI yet
 
 | Planned file | Purpose | Planned date |
 |---|---|---|
-| `crypto_engine.py` | X25519 key exchange, HKDF key derivation, AES-256-GCM records | 23 Dec |
-| `handshake.py` | commitment, nonce exchange, 6-digit SAS that both humans compare | 23 Dec |
+| `crypto_engine.py` | X25519 key exchange, HKDF key derivation, AES-256-GCM records | code and tests exist since 22 Dec, not explained here yet |
+| `handshake.py` | commitment, nonce exchange, 6-digit SAS that both humans compare | code and tests exist since 22 Dec, not explained here yet |
 | `file_manager.py` | read the file in 64 KiB chunks, SHA-256, safe `.part` writing | 24 Dec |
 | `peer_transfer.py` | the session: handshake → SAS → metadata → chunks → result | 24 Dec |
 | `pyvault send` / `pyvault receive` | the real commands | 24–25 Dec |
@@ -372,7 +372,7 @@ async def read_frame(reader, timeout=FRAME_READ_TIMEOUT_S) -> bytes:
 
   `encode_handshake` / `parse_handshake` ([164-186](../src/pyvault/protocol.py#L164-L186)) build
   and check the fixed 37-byte handshake body: type, version, suite, role, phase, 32-byte value.
-  Unknown version or suite → rejected. **No crypto uses these yet**; they're ready for 23 Dec.
+  Unknown version or suite → rejected. `handshake.py` uses them (since 22 Dec).
 
   `protected_header` / `split_protected` ([204-216](../src/pyvault/protocol.py#L204-L216)) build
   and split `type ‖ seq` headers for future encrypted records.
@@ -394,7 +394,7 @@ async def read_frame(reader, timeout=FRAME_READ_TIMEOUT_S) -> bytes:
   human can read aloud. It **never sees** keys, file names, sizes or contents (by design).
 - **How, the important parts:**
 
-  **Room codes** ([57-71](../src/pyvault/signaling_server.py#L57-L71)):
+  **Room codes** ([58-72](../src/pyvault/signaling_server.py#L58-L72)):
 ```python
 def new_room_code() -> str:
     return f"{secrets.randbelow(1_000_000):06d}"   # 0..999999, padded: 7 -> "000007"
@@ -403,35 +403,35 @@ def new_room_code() -> str:
   `739412`, `739-412` or `739 412` and rejects anything else (even full-width digits like `７`).
 
   **Strict message parsing**, `parse_signal`
-  ([92-117](../src/pyvault/signaling_server.py#L92-L117)). Every incoming JSON message must:
+  ([93-118](../src/pyvault/signaling_server.py#L93-L118)). Every incoming JSON message must:
   be text not binary, be ≤ 4096 bytes, be valid JSON, have no duplicate keys (`_no_duplicates`
   is plugged into `json.loads` via `object_pairs_hook`), have `"v": 1` exactly (and `True`
   doesn't count, see `type(...) is not int`), have a known `type`, and contain exactly the
   allowed fields. Anything else → a generic error code. Why so strict: "parse, don't guess".
   Lenient parsers are a classic source of vulnerabilities.
 
-  **Candidates** ([131-151](../src/pyvault/signaling_server.py#L131-L151)): the host may
+  **Candidates** ([132-152](../src/pyvault/signaling_server.py#L132-L152)): the host may
   advertise up to 4 `{host, port}` addresses for direct mode. Only numeric IPs are allowed; no
   hostnames, `0.0.0.0`, multicast or broadcast. Otherwise a malicious peer could make the other
   side connect somewhere unexpected.
 
-  **Access secret** ([154-161](../src/pyvault/signaling_server.py#L154-L161)) uses
+  **Access secret** ([155-163](../src/pyvault/signaling_server.py#L155-L163)) uses
   `hmac.compare_digest` (constant time, see 2.10).
 
-  **Rate limiter** ([171-192](../src/pyvault/signaling_server.py#L171-L192)): a sliding window
+  **Rate limiter** ([173-194](../src/pyvault/signaling_server.py#L173-L194)): a sliding window
   per address. Each address has a `deque` (a fast double-ended list) of timestamps; old ones
   drop off the left, new ones go on the right. The table is an `OrderedDict` capped at
   `max_entries`: when full, the oldest address is evicted, so memory can't grow without bound.
 
-  **The pairing logic.** `Rendezvous.handle` ([246-270](../src/pyvault/signaling_server.py#L246-L270))
+  **The pairing logic.** `Rendezvous.handle` ([248-272](../src/pyvault/signaling_server.py#L248-L272))
   waits ≤ 10 s for the first message, then sends `register` to `_sender` and `join` to
   `_receiver`.
 
-  `_sender` ([272-309](../src/pyvault/signaling_server.py#L272-L309)) creates the `Room`, sends
+  `_sender` ([274-311](../src/pyvault/signaling_server.py#L274-L311)) creates the `Room`, sends
   back `registered` with the code, then waits for `room.paired` (an `asyncio.Event`) for at most
   the room lifetime (120 s). If time runs out → `expired`.
 
-  `_receiver` ([311-342](../src/pyvault/signaling_server.py#L311-L342)), the critical lines:
+  `_receiver` ([313-344](../src/pyvault/signaling_server.py#L313-L344)), the critical lines:
 ```python
 room = self.rooms.get(code)
 # Atomic check-and-claim: no await between the lookup and the claim.
@@ -447,12 +447,12 @@ del self.rooms[code]           # consumed: the code can never be joined again
   (which wakes up `_sender`), and both sides enter `_forward_session`: a small loop that passes
   at most 8 tiny control messages (`path`, `leave`) between the peers.
 
-  **Routing** ([404-424](../src/pyvault/signaling_server.py#L404-L424)): `process_request` runs
+  **Routing** ([406-426](../src/pyvault/signaling_server.py#L406-L426)): `process_request` runs
   for every HTTP request before the WebSocket upgrade. `/healthz` → `ok`; `/signal` or `/relay`
   → continue as WebSocket; anything else → **404 not found**. That's why a browser shows
   "not found" at `http://127.0.0.1:8765/`.
 
-  **Starting** ([427-454](../src/pyvault/signaling_server.py#L427-L454)): `serve(...)` from the
+  **Starting** ([429-459](../src/pyvault/signaling_server.py#L429-L459)): `serve(...)` from the
   `websockets` library with `compression=None` (compression on encrypted data is useless and can
   leak information), `max_size` = one frame, `max_queue=4` (bounded), and no `Server:` header.
 - **Interactions:** `cli.serve` calls `run_forever`; it uses `relay.RelayRegistry`; the client
@@ -634,7 +634,7 @@ return await RelayTransport.open(server, token)
 - **How:**
 
   Typer reads the **function signature** to build the command line
-  ([83-95](../src/pyvault/cli.py#L83-L95)):
+  ([94-106](../src/pyvault/cli.py#L94-L106)):
 ```python
 @app.command()                       # decorator: "this function is a command"
 def serve(
@@ -647,7 +647,7 @@ def serve(
   `probe_app` is a sub-group, which is why the command is `pyvault probe host`, not
   `pyvault host` (which fails with "No such command 'host'").
 
-  `_run(coro)` ([48-56](../src/pyvault/cli.py#L48-L56)) starts asyncio and converts errors:
+  `_run(coro)` ([52-60](../src/pyvault/cli.py#L52-L60)) starts asyncio and converts errors:
 ```python
 try:
     asyncio.run(coro)
@@ -659,11 +659,11 @@ except KeyboardInterrupt:                                  # Ctrl+C
     raise typer.Exit(130) from None
 ```
 
-  `_access_secret` ([59-64](../src/pyvault/cli.py#L59-L64)) takes the demo secret from a hidden
+  `_access_secret` ([63-68](../src/pyvault/cli.py#L63-L68)) takes the demo secret from a hidden
   prompt (`getpass`) or `$PYVAULT_DEMO_SECRET`, **never from a command argument**, because
   arguments end up in shell history and in process lists other users can see.
 
-  `serve --public-demo` ([101-110](../src/pyvault/cli.py#L101-L110)) refuses to bind anything but
+  `serve --public-demo` ([112-121](../src/pyvault/cli.py#L112-L121)) refuses to bind anything but
   loopback (the tunnel is the only way in), requires a secret ≥ 20 characters, and lowers the
   relay cap to 64 MiB and 2 sessions.
 

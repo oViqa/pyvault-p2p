@@ -146,6 +146,60 @@ unverified.
 
 ---
 
+## Session — Review and hardening fixes   (22 Dec 2026)
+
+**Goal:** review the M1 code and fix what is wrong before the crypto milestone.
+
+**Fixed (each reproduced first):**
+- An access value containing a lone surrogate (`"\ud800"`) raised `UnicodeEncodeError` in the
+  server instead of answering `access_denied`. It never granted access.
+- `--transport` typos, `serve --public-demo --host localhost` and a busy port printed a Python
+  traceback with exit code 1. They now print a short error and exit 2.
+- `websockets>=14` was too low: 14 has no `proxy` argument, and before 16 the attribute that
+  sets the 4 096-byte signaling limit has another name, so that limit would silently not apply.
+  Now `>=16`. The locked version (17.4) was never affected.
+- Older Typer versions show local variables in tracebacks by default, which could print the
+  demo secret. Now disabled explicitly. The locked version already hid them.
+- `ruff format --check .` failed on the walkthrough's code snippets; Markdown is now excluded.
+
+**Files:** `cli.py`, `signaling_server.py`, `pyproject.toml`, `uv.lock`, `tests/test_cli.py`
+(new), `tests/test_signaling.py`, docs.
+
+**Verification:** `uv run pytest -q` → 81 passed; ruff, format, mypy, bandit clean; pip-audit no
+known vulnerabilities; loopback probes in relay, direct and auto modes → PROBE OK (WSL2).
+
+**Still open:** two-network probe (`docs/demo.md`), Windows run.
+
+**Next:** M1.2 probe, then M2.
+
+---
+
+## M2 — Crypto engine and handshake   (22 Dec 2026, one day early; review pending)
+
+**Goal:** implement `docs/protocol.md` §3-4 before file transfer. The two-network probe was
+postponed (no second computer available); it tests the transport and does not affect this code.
+
+**Done:** `crypto_engine.py` (X25519, commitment, transcript, SAS, HKDF, AES-GCM records),
+`handshake.py` (key exchange, SAS confirmation, `SecureSession`), 50 tests.
+
+**Decisions and why:**
+- Any failure destroys the key of that direction, so nothing is retried under the same nonce.
+- The peer's answer is read while the local prompt is open, so a refusal closes the prompt.
+- Added a check that the peer did not send back our own public key. No wire change.
+
+**Verification:** `uv run pytest -q` → 131 passed (WSL2, CPython 3.12). The key schedule is
+recomputed in the tests with `hashlib`/`hmac` only; X25519 and HKDF use RFC 7748 §6.1 and
+RFC 5869 A.1 vectors. Full handshakes run in memory, over loopback TCP and through a local relay.
+
+**Problems found:** when the peer refused just before our own "yes" was sent, we reported a lost
+connection instead of a refusal. Fixed; it was never accepted as a confirmation.
+
+**Still open:** design review (ADR-003), two-network probe, Windows run.
+
+**Next:** design review, then M3.
+
+---
+
 ## Upcoming milestones (from `docs/implementation_plan.md`, not done yet)
 
 | Milestone | Date | Content | Exit evidence |

@@ -25,8 +25,8 @@ Human channel (in person or by phone): the users compare the SAS. Assumed authen
 
 | Adversary | Sees | Can do | Mitigation | Evidence | Residual risk |
 |---|---|---|---|---|---|
-| Passive network observer | IPs, ports, timing, frame sizes, total volume ≈ file size | record traffic | AES-256-GCM records; metadata is encrypted | `test_crypto` (planned 23 Dec) | traffic analysis reveals approximate size and timing |
-| Active network attacker (MITM) | as above | modify, drop, replay, reorder, inject, substitute keys | commit-then-reveal SAS; AEAD with exact counters; TH in AAD | `test_handshake`, `test_security` (planned 23 Dec) | about 1-in-10^6 chance per attempt with the analysed structure; no bound claimed for our adaptation |
+| Passive network observer | IPs, ports, timing, frame sizes, total volume ≈ file size | record traffic | AES-256-GCM records; metadata is encrypted | `test_crypto` | traffic analysis reveals approximate size and timing |
+| Active network attacker (MITM) | as above | modify, drop, replay, reorder, inject, substitute keys | commit-then-reveal SAS; AEAD with exact counters; TH in AAD | `test_handshake`, `test_crypto`; `test_security` (planned) | about 1-in-10^6 chance per attempt with the analysed structure; no bound claimed for our adaptation |
 | Malicious rendezvous | room codes, caps, candidates, relay tokens, client IPs | pair the wrong peers, swap candidates, DoS | SAS does not trust the server; candidate allow-list; no keys in signaling | `test_signaling`, `test_transport` | DoS; learns who talks to whom and when |
 | Malicious relay / tunnel (Cloudflare) | public keys, commitment, nonces, ciphertext sizes, timing, IPs | same as active MITM | same as MITM; outer TLS is not relied on for end-to-end security | `test_relay` + handshake tests | as MITM |
 | Unintended room joiner (guessed or stolen code) | its own session | join first | one-time code, 120 s, rate limits, SAS mismatch | `test_signaling` | gets the room if faster, but cannot pass SAS without the user's "y" |
