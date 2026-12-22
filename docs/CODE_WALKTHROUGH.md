@@ -262,12 +262,12 @@ MAX_BODY_SIZE = PROTECTED_HEADER_SIZE + CHUNK_SIZE + TAG_SIZE  # 65,561
   `65_536` is just `65536`; underscores make big numbers readable. `MAX_BODY_SIZE` is computed
   from the parts, so it can't drift if one part changes.
 
-  `ServerLimits` ([config.py:62-76](../src/pyvault/config.py#L62-L76)) is a frozen dataclass
+  `ServerLimits` ([config.py:65-80](../src/pyvault/config.py#L65-L80)) is a frozen dataclass
   with defaults. Real use: `ServerLimits()`. Tests: `ServerLimits(room_lifetime_s=0.2)` so a test
   of room expiry takes 0.2 s instead of 120 s. That's **dependency injection**: pass settings in
   instead of hard-coding them.
 
-  `resolve_server()` ([config.py:79-86](../src/pyvault/config.py#L79-L86)) decides the server
+  `resolve_server()` ([config.py:83-90](../src/pyvault/config.py#L83-L90)) decides the server
   URL: the `--server` option if given, else `$PYVAULT_SERVER`, else `ws://127.0.0.1:8765`.
 - **Interactions:** imported by almost every module.
 - **Concepts:** constants (UPPER_CASE by convention), `@dataclass(frozen=True)`, default values,
@@ -447,12 +447,12 @@ del self.rooms[code]           # consumed: the code can never be joined again
   (which wakes up `_sender`), and both sides enter `_forward_session`: a small loop that passes
   at most 8 tiny control messages (`path`, `leave`) between the peers.
 
-  **Routing** ([406-426](../src/pyvault/signaling_server.py#L406-L426)): `process_request` runs
+  **Routing** ([406-441](../src/pyvault/signaling_server.py#L406-L441)): `process_request` runs
   for every HTTP request before the WebSocket upgrade. `/healthz` → `ok`; `/signal` or `/relay`
   → continue as WebSocket; anything else → **404 not found**. That's why a browser shows
   "not found" at `http://127.0.0.1:8765/`.
 
-  **Starting** ([429-459](../src/pyvault/signaling_server.py#L429-L459)): `serve(...)` from the
+  **Starting** ([444-474](../src/pyvault/signaling_server.py#L444-L474)): `serve(...)` from the
   `websockets` library with `compression=None` (compression on encrypted data is useless and can
   leak information), `max_size` = one frame, `max_queue=4` (bounded), and no `Server:` header.
 - **Interactions:** `cli.serve` calls `run_forever`; it uses `relay.RelayRegistry`; the client
@@ -469,7 +469,7 @@ del self.rooms[code]           # consumed: the code can never be joined again
 - **Why:** hides JSON and WebSocket details behind simple methods: `register`, `join`,
   `wait_paired`, `send_path`, `wait_path`, `leave`.
 - **How:** `SignalingClient` is an async context manager
-  ([47-82](../src/pyvault/signaling_client.py#L47-L82)):
+  ([56-93](../src/pyvault/signaling_client.py#L56-L93)):
 
 ```python
 async with SignalingClient(server, access) as sig:   # __aenter__: open the WebSocket
@@ -477,8 +477,8 @@ async with SignalingClient(server, access) as sig:   # __aenter__: open the WebS
     pair = await sig.wait_paired()                    # wait for "paired"
 # leaving the block runs __aexit__: the WebSocket is closed, even after an error
 ```
-  `_send` ([84-91](../src/pyvault/signaling_client.py#L84-L91)) adds the access secret only to
-  `register`/`join`. `_recv` ([93-107](../src/pyvault/signaling_client.py#L93-L107)) waits with
+  `_send` ([95-102](../src/pyvault/signaling_client.py#L95-L102)) adds the access secret only to
+  `register`/`join`. `_recv` ([104-118](../src/pyvault/signaling_client.py#L104-L118)) waits with
   a timeout, validates with the same `parse_signal` as the server, and turns a server `error`
   message into `SignalingError("rendezvous refused: <code>")`. That's the text you saw for
   `access_denied`.
@@ -486,7 +486,7 @@ async with SignalingClient(server, access) as sig:   # __aenter__: open the WebS
   `PairInfo` is the result of pairing: the peer's capabilities, your relay token (or `None`)
   and the direct candidates.
 
-  `proxy_setting` ([34-37](../src/pyvault/signaling_client.py#L34-L37)): if your system has a
+  `proxy_setting` ([39-41](../src/pyvault/signaling_client.py#L39-L41)): if your system has a
   web proxy configured, loopback traffic skips it; other traffic uses it.
 - **Interactions:** used by `transport.py` and `diagnostics.py`.
 - **Concepts:** `__aenter__`/`__aexit__`, `@property`, `**fields` (collect keyword arguments
@@ -551,30 +551,30 @@ while not sess.done.is_set():
   frames, whichever road.
 - **How:**
 
-  `Transport(Protocol)` ([42-47](../src/pyvault/transport.py#L42-L47)) is a typing
+  `Transport(Protocol)` ([44-49](../src/pyvault/transport.py#L44-L49)) is a typing
   **Protocol**: a description of "anything that has these methods". mypy checks that both
   classes fit it. (This is "duck typing" made checkable: if it quacks like a transport…)
 
-  `TcpTransport.send_frame` ([57-63](../src/pyvault/transport.py#L57-L63)) writes
+  `TcpTransport.send_frame` ([59-68](../src/pyvault/transport.py#L59-L68)) writes
   `encode_frame(body)` then `await writer.drain()`, which waits until the OS has room again
   (backpressure). An `asyncio.Lock` makes sure two tasks never interleave half-frames.
 
-  `RelayTransport.open` ([84-112](../src/pyvault/transport.py#L84-L112)) connects to `/relay`,
+  `RelayTransport.open` ([94-122](../src/pyvault/transport.py#L94-L122)) connects to `/relay`,
   sends `relay_auth`, and waits for `relay_ready`. Any failure becomes a `ConnectivityError`.
   Then each frame is one WebSocket binary message.
 
-  **Candidate policy**, `allowed_candidates` ([147-168](../src/pyvault/transport.py#L147-L168)):
+  **Candidate policy**, `allowed_candidates` ([160-181](../src/pyvault/transport.py#L160-L181)):
   the joiner only tries addresses **inside networks you explicitly allowed** (default: loopback
   only, `127.0.0.0/8` and `::1`). On a LAN you pass `--allow-direct-net 192.168.1.0/24`. This
   stops a malicious host from making you connect to, say, your router's admin page.
 
-  **Listener**, `open_listener` ([189-207](../src/pyvault/transport.py#L189-L207)): the host
+  **Listener**, `open_listener` ([202-220](../src/pyvault/transport.py#L202-L220)): the host
   opens a TCP server on port `0` (the OS picks a free port), accepts **exactly one** connection,
   and closes any extra ones.
 
   **Choosing the road.** The **joiner decides**, the host follows:
 
-  `receiver_establish` ([244-272](../src/pyvault/transport.py#L244-L272)), simplified:
+  `receiver_establish` ([257-285](../src/pyvault/transport.py#L257-L285)), simplified:
 ```python
 if mode in ("auto", "direct") and host offers direct:
     for host, port in allowed_candidates(...):       # ≤ 5 s in total
@@ -586,7 +586,7 @@ if mode in ("auto", "direct") and host offers direct:
 await sig.send_path("relay")                          # auto: fall back to the relay
 return await RelayTransport.open(server, token)
 ```
-  `sender_establish` ([214-241](../src/pyvault/transport.py#L214-L241)) waits for that `path`
+  `sender_establish` ([227-254](../src/pyvault/transport.py#L227-L254)) waits for that `path`
   message, then either takes the accepted TCP connection or opens its own relay leg. Its
   `finally:` always closes the unused listener.
 

@@ -2,7 +2,7 @@
 
 Status: **frozen for implementation on 21 Dec 2026** (approved architecture, ADR-002/003).
 Framing, signaling and relay are implemented and tested. Handshake and records were
-implemented on 22 Dec (`handshake.py`, `crypto_engine.py`); their design review is pending. Nothing in this document claims a security proof for the
+implemented on 22 Dec (`handshake.py`, `crypto_engine.py`); self-review: docs/security_review.md. Nothing in this document claims a security proof for the
 adapted handshake (see ADR-003).
 
 ## 1. Original requirements and approved changes
@@ -36,7 +36,7 @@ frame = uint32_be(body_length) || body          body_length excludes the 4 prefi
 * Maximum body 65 561 and maximum frame 65 565 bytes (full chunk: 1 + 8 + 65 536 + 16).
 * TCP reader (`protocol.read_frame`): `readexactly(4)`, reject 0 or > 65 561, `readexactly(1)`
   for the type, check the length against that type's bounds, then read the rest. One deadline
-  covers the whole frame. EOF at any stage is a `ProtocolError`.
+  covers the whole frame. Sending a frame also has a 60 s deadline. EOF at any stage is a `ProtocolError`.
 * Relay: exactly one complete frame per binary WebSocket message (`protocol.decode_frame`).
   Text after admission is a violation. No base64.
 
@@ -120,7 +120,9 @@ of `OK`, `HASH_MISMATCH`, `SIZE_MISMATCH`, `IO_ERROR` or `REJECTED`. ABORT carri
 | error | server → client | `code`: bad_message, unsupported_version, unexpected_type, too_large, access_denied, rate_limited, server_busy, room_unavailable, expired, timeout, too_many_messages |
 
 Defaults: a room lives 120 s unpaired, there are at most 64 rooms, and each address may make
-10 registers and 20 joins per 60 s (the rate table tracks at most 1 024 addresses). A joined
+10 registers and 20 joins per 60 s (the rate table tracks at most 1 024 addresses). The whole
+service accepts at most 256 open WebSockets, else `server_busy`. Clients send `access` only over
+`wss://` or to loopback. A joined
 room is deleted immediately (consumed). A paired session lasts at most 30 min, and each peer
 may forward at most 8 control messages. When the receiver chooses `direct`, the server revokes
 the unused relay tokens. Unknown or used codes all return the same `room_unavailable`.

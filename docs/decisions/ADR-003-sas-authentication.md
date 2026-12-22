@@ -1,7 +1,7 @@
 # ADR-003: SAS authentication adapted from Bluetooth Numeric Comparison
 
-Date: 21 Dec 2026. Status: accepted for implementation, **pending design review** (23 Dec,
-security-auditor checklist) before integration.
+Date: 21 Dec 2026. Status: accepted for implementation, same-session self-review done on
+22 Dec (docs/security_review.md); an independent review is still open.
 
 **Context.** We need human-verifiable authentication without accounts, passwords or
 persistent identities. Showing a truncated hash of unauthenticated ECDH is not acceptable,

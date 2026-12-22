@@ -9,7 +9,8 @@ Security invariants (docs/protocol.md §3 and §7):
   computes a SAS. Neither side can therefore pick its nonce after seeing the other one.
 * Before both users approve, only SAS_CONFIRM and ABORT can be sent or accepted.
 * There is no way to skip the confirmation. EOF, "no" and a timeout all decline.
-* Every failure, including cancellation, drops the keys and closes the transport.
+* A failed handshake, confirmation or receive, including cancellation, drops the keys and closes
+  the transport. A failed send makes further sends impossible; the caller must then close.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ from .crypto_engine import (
     transcript_hash,
     verify_commitment,
 )
-from .exceptions import AuthenticationError, DeclinedError, ProtocolError
+from .exceptions import AuthenticationError, DeclinedError, PeerAbortedError, ProtocolError
 from .protocol import (
     HANDSHAKE_VALUE_SIZE,
     SAS_CONFIRM_PLAINTEXT,
@@ -82,10 +83,17 @@ class SecureSession:
     async def receive(
         self, expected: Collection[MsgType], timeout: float = FRAME_READ_TIMEOUT_S
     ) -> tuple[MsgType, bytes]:
-        """Return the next authenticated record; its type must be in ``expected`` or be ABORT."""
+        """Return the next authenticated record; its type must be in ``expected``.
+
+        An ABORT raises PeerAbortedError, so it can never be mistaken for data.
+        """
         if not self._confirmed or MsgType.SAS_CONFIRM in expected:
             raise ProtocolError("record type not allowed in this state")
-        return await self._receive(expected, timeout)
+        try:
+            return await self._receive(expected, timeout)
+        except BaseException:
+            await self.close()
+            raise
 
     async def _send(self, t: MsgType, plaintext: bytes) -> None:
         async with self._send_lock:
@@ -101,7 +109,9 @@ class SecureSession:
     ) -> tuple[MsgType, bytes]:
         try:
             t, plaintext = self._opener.open(await self._transport.receive_frame(timeout))
-            if t not in expected and t is not MsgType.ABORT:
+            if t is MsgType.ABORT:
+                raise PeerAbortedError("the other side stopped the session")
+            if t not in expected:
                 raise ProtocolError("unexpected record type")
             return t, plaintext
         except BaseException:
@@ -152,10 +162,10 @@ class SecureSession:
             await asyncio.gather(peer, local, return_exceptions=True)
 
     async def _peer_confirmation(self, timeout: float) -> None:
-        t, plaintext = await self._receive({MsgType.SAS_CONFIRM}, timeout)
-        if t is MsgType.ABORT:
-            self._drop_keys()
-            raise DeclinedError("the other side refused or stopped")
+        try:
+            _, plaintext = await self._receive({MsgType.SAS_CONFIRM}, timeout)
+        except PeerAbortedError:
+            raise DeclinedError("the other side refused or stopped") from None
         if plaintext != SAS_CONFIRM_PLAINTEXT:
             self._drop_keys()
             raise AuthenticationError("invalid confirmation record")
@@ -163,10 +173,12 @@ class SecureSession:
     # -- termination -----------------------------------------------------------------------
     async def abort(self, code: str) -> None:
         """Best effort: tell the peer why, then close. ``code`` must be a fixed short code."""
-        with contextlib.suppress(ProtocolError, TimeoutError):
-            async with asyncio.timeout(ABORT_SEND_TIMEOUT_S):
-                await self._send(MsgType.ABORT, json.dumps({"code": code}).encode("ascii"))
-        await self.close()
+        try:
+            with contextlib.suppress(ProtocolError, TimeoutError):
+                async with asyncio.timeout(ABORT_SEND_TIMEOUT_S):
+                    await self._send(MsgType.ABORT, json.dumps({"code": code}).encode("ascii"))
+        finally:  # also when cancelled while the peer is not reading
+            await self.close()
 
     async def close(self) -> None:
         self._drop_keys()

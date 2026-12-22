@@ -33,6 +33,7 @@ MAX_SIGNAL_MESSAGE = 4_096
 ROOM_UNPAIRED_LIFETIME_S = 120.0
 SESSION_LIFETIME_S = 30 * 60.0
 MAX_ROOMS = 64
+MAX_CONNECTIONS = 256  # open WebSockets on the whole service, admitted or not
 RATE_WINDOW_S = 60.0
 MAX_REGISTER_PER_WINDOW = 10
 MAX_JOIN_PER_WINDOW = 20
@@ -51,6 +52,8 @@ HANDSHAKE_TIMEOUT_S = 30.0
 SAS_CONFIRM_TIMEOUT_S = 90.0
 DIRECT_CONNECT_TIMEOUT_S = 5.0
 FRAME_READ_TIMEOUT_S = 60.0
+FRAME_SEND_TIMEOUT_S = 60.0  # a peer that stops reading must not block the sender forever
+CLOSE_TIMEOUT_S = 5.0
 PAIRING_WAIT_S = ROOM_UNPAIRED_LIFETIME_S
 
 # ---------------------------------------------------------------- endpoints
@@ -66,6 +69,7 @@ class ServerLimits:
     room_lifetime_s: float = ROOM_UNPAIRED_LIFETIME_S
     session_lifetime_s: float = SESSION_LIFETIME_S
     max_rooms: int = MAX_ROOMS
+    max_connections: int = MAX_CONNECTIONS
     rate_window_s: float = RATE_WINDOW_S
     max_register_per_window: int = MAX_REGISTER_PER_WINDOW
     max_join_per_window: int = MAX_JOIN_PER_WINDOW

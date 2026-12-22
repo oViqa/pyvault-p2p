@@ -7,12 +7,13 @@ import json
 from dataclasses import dataclass
 from types import TracebackType
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 
 from .config import MAX_SIGNAL_MESSAGE, PAIRING_WAIT_S, SIGNAL_PATH, SIGNAL_VERSION
-from .exceptions import SignalingError
+from .exceptions import SignalingError, UsageError
 from .signaling_server import BadMessage, parse_signal
 
 SERVER_MESSAGES: dict[str, tuple[set[str], set[str]]] = {
@@ -31,10 +32,13 @@ class PairInfo:
     candidates: list[dict[str, Any]]
 
 
+def is_loopback_url(url: str) -> bool:
+    return urlsplit(url).hostname in ("127.0.0.1", "localhost", "::1")
+
+
 def proxy_setting(url: str) -> Literal[True] | None:
     """Never send loopback traffic through an environment proxy; otherwise honour it."""
-    host = url.split("://", 1)[1].split("/", 1)[0].rsplit(":", 1)[0].strip("[]")
-    return None if host in ("127.0.0.1", "localhost", "::1") else True
+    return None if is_loopback_url(url) else True
 
 
 def ws_url(base: str, path: str) -> str:
@@ -44,11 +48,18 @@ def ws_url(base: str, path: str) -> str:
     return base + path
 
 
+def url_is_cleartext(url: str) -> bool:
+    """True when anything sent to this URL could be read on the network."""
+    return not url.startswith("wss://") and not is_loopback_url(url)
+
+
 class SignalingClient:
     """One signaling connection. Use as ``async with SignalingClient(url) as sig:``."""
 
     def __init__(self, server: str, access: str | None = None, open_timeout: float = 10.0):
         self.url = ws_url(server, SIGNAL_PATH)
+        if access is not None and url_is_cleartext(self.url):
+            raise UsageError("the access secret is only sent over wss:// (or to this computer)")
         self.access = access
         self.open_timeout = open_timeout
         self._ws: ClientConnection | None = None

@@ -224,6 +224,22 @@ there. The probe now uses `time.perf_counter()`.
 
 ---
 
+## M2.1 — Security self-review   (22 Dec 2026)
+
+**Goal:** run the ADR-003 checklist on the networking and crypto code.
+
+**Done:** `docs/security_review.md`. The handshake matches the specification. Seven findings
+around it (5 medium, 2 low), all reproduced, fixed and covered by tests.
+
+**Verification:** 142 passed on WSL2 and on Windows 11; ruff, format, mypy, bandit clean;
+pip-audit no known vulnerabilities.
+
+**Still open:** independent review, two-network probe, and the open points in the review.
+
+**Next:** M3 file transfer.
+
+---
+
 ## Upcoming milestones (from `docs/implementation_plan.md`, not done yet)
 
 | Milestone | Date | Content | Exit evidence |

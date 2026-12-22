@@ -41,7 +41,7 @@ Human channel (in person or by phone): the users compare the SAS. Assumed authen
 | duplicate / replay | Exact expected `seq`, checked before decrypting. Keys are per session. |
 | truncation | TRANSFER_DONE carries size and chunk count. A missing final record means failure and the `.part` is deleted. |
 | reordering / gaps | Exact counter. Type-state table. |
-| delay / stall | Deadlines on every read and on the SAS prompt. |
+| delay / stall | Deadlines on every read and send, on closing and on the SAS prompt. |
 | disconnect mid-transfer | Session terminated. No resumption. No partial output. |
 | reflection | Role byte checked. Direction constants differ, so the nonces differ per direction. |
 | downgrade | No negotiation. Version and suite are in TH and AAD. |

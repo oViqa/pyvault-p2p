@@ -5,7 +5,7 @@ relay that stores nothing.** Written in Python with `asyncio`, `websockets` and 
 
 > **Academic prototype, not production software.**
 > Status (22 Dec 2026): pairing, the relay, both transports and a connectivity probe work and
-> are tested (131 tests). The encrypted handshake exists as a tested library, but **file transfer
+> are tested (142 tests). The encrypted handshake exists as a tested library, but **file transfer
 > (`send` / `receive`) is not implemented yet, so no command encrypts anything today.** See [What works today](#what-works-today).
 
 ---
@@ -47,7 +47,7 @@ The service never sees keys, file names, sizes or contents. The relay only forwa
 | Connectivity probe (`pyvault probe`): synthetic, **unencrypted** data | ✅ works on one machine |
 | Windows 11 (test suite, and probes with WSL2 on the same PC) | ✅ verified 22 Dec |
 | Two computers on different networks | ⏳ not verified yet |
-| Handshake, SAS, encryption (`crypto_engine.py`, `handshake.py`) | 🧪 implemented and tested; not in the CLI, review pending |
+| Handshake, SAS, encryption (`crypto_engine.py`, `handshake.py`) | 🧪 implemented and tested; not in the CLI yet |
 | File transfer, `send` / `receive` | 🔜 planned |
 | Opt-in SQLite history, optional GUI | 🔜 planned |
 
@@ -178,6 +178,7 @@ docs/                  design, protocol, threat model, decisions, guides
 | [docs/protocol.md](docs/protocol.md) | Wire protocol v2 specification |
 | [docs/threat_model.md](docs/threat_model.md) | Attackers, assets and mitigations |
 | [docs/decisions/](docs/decisions/) | Architecture decision records |
+| [docs/security_review.md](docs/security_review.md) | Security self-review: checklist, findings and fixes |
 | [docs/demo.md](docs/demo.md) | Two-network demo runbook |
 | [docs/status.md](docs/status.md) | Current status and open risks |
 | [docs/costs.md](docs/costs.md) | Why it costs nothing to run |

@@ -43,6 +43,10 @@ class ProtocolError(PyVaultError):
     exit_code = ExitCode.AUTHENTICATION
 
 
+class PeerAbortedError(ProtocolError):
+    """The peer sent an authenticated ABORT."""
+
+
 class AuthenticationError(PyVaultError):
     """Commitment mismatch, invalid tag, bad counter, missing confirmation."""
 

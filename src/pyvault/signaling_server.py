@@ -403,7 +403,11 @@ async def _send_error(conn: ServerConnection, code: str) -> None:
 # ---------------------------------------------------------------- process
 
 
-def _make_router(rendezvous: Rendezvous, relay: RelayRegistry) -> tuple[Any, Any]:
+def _make_router(
+    rendezvous: Rendezvous, relay: RelayRegistry, max_connections: int
+) -> tuple[Any, Any]:
+    active = 0
+
     def process_request(conn: ServerConnection, request: Request) -> Response | None:
         path = request.path.split("?", 1)[0]
         if path == "/healthz":
@@ -413,6 +417,17 @@ def _make_router(rendezvous: Rendezvous, relay: RelayRegistry) -> tuple[Any, Any
         return Response(HTTPStatus.NOT_FOUND, "Not Found", Headers(), b"not found\n")
 
     async def handler(conn: ServerConnection) -> None:
+        nonlocal active
+        if active >= max_connections:  # bounds sockets and memory before any admission check
+            await _send_error(conn, "server_busy")
+            return
+        active += 1
+        try:
+            await route(conn)
+        finally:
+            active -= 1
+
+    async def route(conn: ServerConnection) -> None:
         if conn.request is None:
             return
         path = conn.request.path.split("?", 1)[0]
@@ -436,7 +451,7 @@ async def start_server(
     limits = limits or ServerLimits()
     relay = RelayRegistry(limits, clock)
     rendezvous = Rendezvous(limits, relay, demo_secret, clock)
-    process_request, handler = _make_router(rendezvous, relay)
+    process_request, handler = _make_router(rendezvous, relay, limits.max_connections)
     server = await serve(
         handler,
         host,

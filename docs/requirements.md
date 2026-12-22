@@ -11,6 +11,6 @@ Status legend: IMPL+VER (implemented and verified), IMPL (implemented, unverifie
 | FR4 | 65 536-byte chunks, bounded final chunk, backpressure | protocol, transport | test_protocol::test_full_chunk_sizes_match_spec | PART |
 | FR5 | Incremental SHA-256 both sides, verify before publication | file_manager | planned | TODO 24 Dec |
 | NFR1 | Discovery metadata-minimised; relay stores nothing | signaling_server, relay | test_signaling (schema), test_relay | IMPL+VER (local) |
-| NFR2 | Fresh X25519 per attempt, separated HKDF directional keys | crypto_engine | test_crypto::test_key_schedule_matches_spec_recomputed_with_stdlib, test_handshake::test_keys_and_nonces_are_fresh_per_attempt | IMPL+VER (local), design review pending |
-| NFR3 | AES-256-GCM, unique nonces, authenticated 8-byte sequence, enforced order | crypto_engine | test_crypto::test_record_layout_matches_spec, test_replay_and_gap_rejected, test_counter_checked_before_decrypting | IMPL+VER (local), design review pending |
+| NFR2 | Fresh X25519 per attempt, separated HKDF directional keys | crypto_engine | test_crypto::test_key_schedule_matches_spec_recomputed_with_stdlib, test_handshake::test_keys_and_nonces_are_fresh_per_attempt | IMPL+VER (local), self-reviewed |
+| NFR3 | AES-256-GCM, unique nonces, authenticated 8-byte sequence, enforced order | crypto_engine | test_crypto::test_record_layout_matches_spec, test_replay_and_gap_rejected, test_counter_checked_before_decrypting | IMPL+VER (local), self-reviewed |
 | NFR4 | Peak RSS < 50 000 000 B per headless peer | benchmarks | planned | TODO 24/27 Dec |

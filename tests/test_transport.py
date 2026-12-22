@@ -7,9 +7,11 @@ import ipaddress
 
 import pytest
 
+from pyvault import transport as transport_module
 from pyvault.diagnostics import probe_host, probe_join
-from pyvault.exceptions import ConnectivityError
-from pyvault.transport import allowed_candidates
+from pyvault.exceptions import ConnectivityError, ProtocolError
+from pyvault.protocol import MsgType, protected_header
+from pyvault.transport import TcpTransport, allowed_candidates, open_listener
 
 
 async def _probe(
@@ -71,3 +73,19 @@ def test_allowed_candidates_policy() -> None:
         {"host": "192.168.1.21", "port": 70000},
     ]
     assert allowed_candidates(cands, nets) == [("192.168.1.20", 5000)]
+
+
+async def test_peer_that_stops_reading_cannot_block_send_or_close(monkeypatch) -> None:
+    monkeypatch.setattr(transport_module, "FRAME_SEND_TIMEOUT_S", 0.3)
+    monkeypatch.setattr(transport_module, "CLOSE_TIMEOUT_S", 0.3)
+    listener = await open_listener("127.0.0.1")
+    _, stalled = await asyncio.open_connection("127.0.0.1", listener.port)
+    sender = TcpTransport(*await listener.accepted)
+    body = protected_header(MsgType.DATA_CHUNK, 0) + bytes(65_536 + 16)
+    async with asyncio.timeout(10):
+        with pytest.raises(ProtocolError, match="send timed out"):
+            while True:
+                await sender.send_frame(body)
+        await sender.close()
+    stalled.transport.abort()
+    await listener.close()

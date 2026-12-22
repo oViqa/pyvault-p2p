@@ -22,8 +22,10 @@ from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 
 from .config import (
+    CLOSE_TIMEOUT_S,
     DIRECT_CONNECT_TIMEOUT_S,
     FRAME_READ_TIMEOUT_S,
+    FRAME_SEND_TIMEOUT_S,
     MAX_CANDIDATES,
     MAX_FRAME_SIZE,
     RELAY_MAX_QUEUE,
@@ -57,8 +59,11 @@ class TcpTransport:
     async def send_frame(self, body: bytes) -> None:
         async with self._wlock:
             try:
-                self.writer.write(encode_frame(body))
-                await self.writer.drain()  # backpressure from a slow reader
+                async with asyncio.timeout(FRAME_SEND_TIMEOUT_S):
+                    self.writer.write(encode_frame(body))
+                    await self.writer.drain()  # backpressure from a slow reader
+            except TimeoutError as exc:
+                raise ProtocolError("frame send timed out") from exc
             except (ConnectionError, OSError) as exc:
                 raise ProtocolError("connection lost while sending") from exc
 
@@ -70,8 +75,13 @@ class TcpTransport:
 
     async def close(self) -> None:
         self.writer.close()
-        with contextlib.suppress(ConnectionError, OSError):
-            await self.writer.wait_closed()
+        try:
+            # wait_closed() waits for buffered data, so a peer that stops reading could block it.
+            with contextlib.suppress(OSError):  # includes ConnectionError and TimeoutError
+                async with asyncio.timeout(CLOSE_TIMEOUT_S):
+                    await self.writer.wait_closed()
+        finally:
+            self.writer.transport.abort()  # no effect if already closed
 
 
 class RelayTransport:
@@ -114,7 +124,10 @@ class RelayTransport:
     async def send_frame(self, body: bytes) -> None:
         async with self._wlock:
             try:
-                await self.ws.send(encode_frame(body))  # one full frame per binary message
+                async with asyncio.timeout(FRAME_SEND_TIMEOUT_S):
+                    await self.ws.send(encode_frame(body))  # one full frame per binary message
+            except TimeoutError as exc:
+                raise ProtocolError("frame send timed out") from exc
             except ConnectionClosed as exc:
                 raise ProtocolError("relay connection lost while sending") from exc
 

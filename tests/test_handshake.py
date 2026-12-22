@@ -7,7 +7,12 @@ import asyncio
 import pytest
 
 from pyvault import handshake as hs
-from pyvault.exceptions import AuthenticationError, DeclinedError, ProtocolError
+from pyvault.exceptions import (
+    AuthenticationError,
+    DeclinedError,
+    PeerAbortedError,
+    ProtocolError,
+)
 from pyvault.handshake import SecureSession, run_handshake
 from pyvault.protocol import (
     MsgType,
@@ -327,3 +332,56 @@ async def test_no_secret_in_errors_or_reprs() -> None:
         assert sas not in str(exc) and f"{sas[:3]} {sas[3:]}" not in str(exc)
     assert s._sas is None
     assert not hasattr(hs, "log")
+
+
+# ---------------------------------------------------------------- security review, 22 Dec
+
+
+async def confirmed_pair() -> tuple[MemoryTransport, MemoryTransport, SecureSession, SecureSession]:
+    a, b = pipe()
+    s, r = await shake(a, b)
+    await asyncio.gather(s.confirm_sas(yes), r.confirm_sas(yes))
+    return a, b, s, r
+
+
+async def test_abort_is_never_returned_as_data() -> None:
+    _, b, s, r = await confirmed_pair()
+    await s.abort("io_error")
+    with pytest.raises(PeerAbortedError):
+        await r.receive({MsgType.DATA_CHUNK})
+    assert b.closed
+
+
+async def test_forged_record_closes_the_transport() -> None:
+    a, b, s, r = await confirmed_pair()
+    a.tamper = lambda body: _flip(body, -1)
+    await s.send(MsgType.DATA_CHUNK, b"x")
+    with pytest.raises(AuthenticationError):
+        await r.receive({MsgType.DATA_CHUNK})
+    assert b.closed
+
+
+async def test_cancelling_a_blocked_abort_still_closes() -> None:
+    a, _, s, _ = await confirmed_pair()
+
+    async def stalled(_: bytes) -> None:
+        await asyncio.Event().wait()
+
+    a.send_frame = stalled  # type: ignore[method-assign]
+    task = asyncio.create_task(s.abort("declined"))
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert a.closed
+
+
+async def test_receiver_reveals_nonce_only_after_sender_nonce() -> None:
+    a, b = pipe()
+    task = asyncio.create_task(run_handshake(b, Role.RECEIVER))
+    await a.send_frame(encode_handshake(Role.SENDER, Phase.KEY, b"\x09" + bytes(31)))
+    await asyncio.sleep(0.02)
+    assert [f[0] for f in b.sent] == [MsgType.HANDSHAKE, MsgType.HANDSHAKE_COMMIT]
+    await a.send_frame(encode_handshake(Role.SENDER, Phase.NONCE, bytes(32)))
+    await task
+    assert b.sent[-1][4] == Phase.NONCE

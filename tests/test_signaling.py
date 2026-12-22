@@ -9,8 +9,8 @@ import pytest
 from websockets.asyncio.client import connect
 
 from pyvault.config import ServerLimits
-from pyvault.exceptions import SignalingError
-from pyvault.signaling_client import SignalingClient
+from pyvault.exceptions import SignalingError, UsageError
+from pyvault.signaling_client import SignalingClient, proxy_setting
 from pyvault.signaling_server import (
     RateLimiter,
     format_room_code,
@@ -183,3 +183,27 @@ async def test_access_with_lone_surrogate_is_denied_cleanly(make_server) -> None
     srv = await make_server(secret="correct horse battery staple")
     payload = '{"v":1,"type":"register","caps":["relay"],"access":"\\ud800"}'
     assert (await _raw_exchange(srv.url, payload))["code"] == "access_denied"
+
+
+@pytest.mark.parametrize("url", ["ws://192.168.1.20:8765", "ws://127.0.0.1:80@evil.example"])
+def test_access_secret_never_sent_in_cleartext(url: str) -> None:
+    with pytest.raises(UsageError) as info:
+        SignalingClient(url, access="correct horse battery staple")
+    assert "staple" not in str(info.value)
+    SignalingClient(url)  # fine without a secret
+    assert proxy_setting(url) is True
+
+
+@pytest.mark.parametrize("url", ["wss://x.example", "ws://127.0.0.1:1", "ws://[::1]:1"])
+def test_access_secret_allowed_over_tls_or_loopback(url: str) -> None:
+    assert SignalingClient(url, access="correct horse battery staple").access
+
+
+async def test_connection_cap_covers_unauthenticated_clients(make_server) -> None:
+    srv = await make_server(ServerLimits(max_connections=2))
+    async with connect(srv.url + "/relay"), connect(srv.url + "/signal"):
+        async with connect(srv.url + "/relay") as third:
+            assert json.loads(await third.recv())["code"] == "server_busy"
+    await asyncio.sleep(0.05)
+    async with SignalingClient(srv.url) as s:  # slots are released
+        assert len(await s.register(["relay"], [])) == 6
