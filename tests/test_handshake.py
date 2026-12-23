@@ -5,11 +5,15 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from pyvault import handshake as hs
+from pyvault.crypto_engine import public_bytes
 from pyvault.exceptions import (
     AuthenticationError,
+    ConnectivityError,
     DeclinedError,
+    ExitCode,
     PeerAbortedError,
     ProtocolError,
 )
@@ -84,7 +88,8 @@ async def never(_: str) -> bool:
 
 
 async def both(*coros) -> list:
-    return await asyncio.wait_for(asyncio.gather(*coros, return_exceptions=True), 5)
+    # Only a guard against hanging: one fsync alone took 4 s on a busy disk.
+    return await asyncio.wait_for(asyncio.gather(*coros, return_exceptions=True), 30)
 
 
 # ---------------------------------------------------------------- success
@@ -297,6 +302,27 @@ async def test_unexpected_first_frame_rejected(first: bytes) -> None:
     assert len(a.sent) == 1  # N_S was never revealed
 
 
+@pytest.mark.parametrize(
+    "second",
+    [
+        encode_handshake(Role.SENDER, Phase.KEY, b"\x09" * 32),  # a second key, not the nonce
+        encode_handshake(Role.RECEIVER, Phase.NONCE, b"\x09" * 32),  # reflected role
+        encode_commit(bytes(32)),
+        b"\x01\x03\x01\x53\x02" + bytes(32),  # other version
+        b"\x01\x02\x02\x53\x02" + bytes(32),  # other suite
+    ],
+)
+async def test_receiver_rejects_an_unexpected_second_frame(second: bytes) -> None:
+    a, b = pipe()
+    key = public_bytes(X25519PrivateKey.generate())
+    b.inbox.put_nowait(encode_handshake(Role.SENDER, Phase.KEY, key))
+    b.inbox.put_nowait(second)
+    with pytest.raises(ProtocolError):
+        await run_handshake(b, Role.RECEIVER)
+    assert b.closed
+    assert [f[0] for f in b.sent] == [1, 8]  # key and commitment, but N_R was never revealed
+
+
 async def test_reflected_own_public_key_rejected() -> None:
     a, b = pipe()
     task = asyncio.create_task(run_handshake(a, Role.SENDER))
@@ -317,9 +343,11 @@ async def test_low_order_key_rejected() -> None:
 
 async def test_silent_peer_times_out() -> None:
     a, _ = pipe()
-    with pytest.raises(ProtocolError, match="timed out"):
+    with pytest.raises(ProtocolError, match="timed out") as caught:
         await run_handshake(a, Role.SENDER, timeout=0.05)
     assert a.closed
+    assert caught.value.exit_code is ExitCode.CONNECTIVITY  # silence is not an attack
+    assert not isinstance(caught.value, ConnectivityError)  # and never causes a fallback
 
 
 async def test_no_secret_in_errors_or_reprs() -> None:

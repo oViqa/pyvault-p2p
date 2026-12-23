@@ -15,10 +15,12 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import re
 import secrets
 import shutil
 import stat
 import unicodedata
+from io import BufferedWriter
 from pathlib import Path
 
 from .config import CHUNK_SIZE, MAX_PAYLOAD_BYTES
@@ -32,6 +34,10 @@ _FORBIDDEN = frozenset('/\\<>:"|?*')
 # Control, invisible/bidirectional formatting, surrogate, line and paragraph separators: they can
 # break a terminal or make "exe.txt" look like something else.
 _FORBIDDEN_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
+# Characters of other categories that look like nothing at all: Hangul fillers, blank Braille,
+# combining grapheme joiner.
+_BLANK = frozenset("\u115f\u1160\u3164\uffa0\u2800\u034f")
+_PADDING = re.compile(r"\s{3}")  # "bill.pdf          .exe" hides the real extension
 _WINDOWS_DEVICES = frozenset(
     {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
     | {f"{port}{n}" for port in ("COM", "LPT") for n in "123456789¹²³"}
@@ -40,10 +46,13 @@ _WINDOWS_DEVICES = frozenset(
 
 def check_name(name: str) -> str:
     """Accept only a plain file name that is safe on Linux and on Windows."""
-    if not name or name in (".", "..") or name[-1] in ". ":
+    if not name or name in (".", "..") or name[-1] == "." or name[-1].isspace():
         raise FileSafetyError("unsafe file name")
-    if any(c in _FORBIDDEN or unicodedata.category(c) in _FORBIDDEN_CATEGORIES for c in name):
+    forbidden = _FORBIDDEN | _BLANK
+    if any(c in forbidden or unicodedata.category(c) in _FORBIDDEN_CATEGORIES for c in name):
         raise FileSafetyError("file name contains a forbidden character")
+    if _PADDING.search(name):
+        raise FileSafetyError("file name contains too many spaces in a row")
     if name.split(".")[0].rstrip(" ").upper() in _WINDOWS_DEVICES:
         raise FileSafetyError("file name is reserved by Windows")
     if len(name.encode("utf-8")) > MAX_NAME_BYTES:
@@ -127,27 +136,43 @@ def _private(path: str, flags: int) -> int:
 
 
 class PartFile:
-    """A private temporary file that becomes the final file only through ``publish``."""
+    """A private temporary file that becomes the final file only through ``publish``.
+
+    The constructor only checks the name. ``create`` is the first call that touches the disk, so
+    its caller already holds the object and can always call ``discard``.
+    """
 
     def __init__(self, folder: Path, name: str, size: int) -> None:
         self._name = check_name(name)
-        if self._name.startswith("."):  # a peer must not plant hidden configuration files
+        # A peer must not plant hidden configuration files, or a name like "-rf" that a later
+        # shell command would read as an option.
+        if self._name[0] in ".-":
             self._name = "_" + self._name
         self._folder = folder
+        self._size = size
+        self._file: BufferedWriter | None = None
+        self.published: Path | None = None
         self._hash = hashlib.sha256()
         self._path = folder / f".pyvault-{secrets.token_hex(8)}.part"
         self._owned = False
+
+    def create(self) -> None:
         try:
-            if shutil.disk_usage(folder).free < size + FREE_SPACE_MARGIN:
+            if shutil.disk_usage(self._folder).free < self._size + FREE_SPACE_MARGIN:
                 raise FileSafetyError("not enough free disk space")
             self._file = open(self._path, "xb", opener=_private)
             self._owned = True
         except OSError as exc:
             raise FileSafetyError(f"cannot create the file: {_reason(exc)}") from exc
 
+    def _opened(self) -> BufferedWriter:
+        if self._file is None:
+            raise FileSafetyError("the temporary file is not open")
+        return self._file
+
     def write(self, data: bytes) -> None:
         try:
-            self._file.write(data)
+            self._opened().write(data)
         except OSError as exc:
             raise FileSafetyError(f"cannot write the file: {_reason(exc)}") from exc
         self._hash.update(data)
@@ -157,16 +182,18 @@ class PartFile:
 
     def publish(self) -> Path:
         """Flush to disk, then give the file its final name. Call only after verification."""
+        file = self._opened()
         try:
-            self._file.flush()
-            os.fsync(self._file.fileno())
-            self._file.close()
+            file.flush()
+            os.fsync(file.fileno())
+            file.close()
             for target in self._candidates():
                 try:
                     _move_no_clobber(self._path, target)
                 except FileExistsError:
                     continue
                 self._owned = False
+                self.published = target
                 return target
         except OSError as exc:
             raise FileSafetyError(f"cannot save the file: {_reason(exc)}") from exc
@@ -179,12 +206,13 @@ class PartFile:
 
     def discard(self) -> None:
         """Delete the temporary file, if it was not published."""
-        with contextlib.suppress(OSError):  # closing flushes, which fails on a full disk
-            self._file.close()
+        if self._file is not None:
+            with contextlib.suppress(OSError):  # closing flushes, which fails on a full disk
+                self._file.close()
         if self._owned:
-            self._owned = False
             with contextlib.suppress(OSError):
-                self._path.unlink()
+                self._path.unlink(missing_ok=True)
+                self._owned = False
 
 
 def _move_no_clobber(source: Path, target: Path) -> None:

@@ -7,6 +7,7 @@ import errno
 import hashlib
 import json
 import os
+import shutil
 import threading
 from pathlib import Path
 
@@ -196,7 +197,70 @@ async def test_cancel_cleans_up_and_tells_the_peer(tmp_path: Path, out: Path, vi
     assert not list(out.iterdir())
 
 
+class Gate:
+    """Holds the disk thread inside one call, so that a cancellation arrives during it."""
+
+    def __init__(self, real) -> None:
+        self.real, self.entered, self.release = real, threading.Event(), threading.Event()
+
+    def __call__(self, *args):
+        self.entered.set()
+        assert self.release.wait(5)
+        return self.real(*args)
+
+
+@pytest.mark.parametrize("times", [1, 2])
+async def test_cancel_while_the_part_file_is_created(
+    tmp_path: Path, out: Path, monkeypatch, times: int
+) -> None:
+    gate = Gate(shutil.disk_usage)
+    monkeypatch.setattr("pyvault.file_manager.shutil.disk_usage", gate)
+    source, _ = make_source(tmp_path, 10)
+    a, b = pipe()
+    sending = asyncio.ensure_future(send_file(a, source, yes))
+    receiving = asyncio.ensure_future(receive_file(b, out, yes))
+    assert await asyncio.to_thread(gate.entered.wait, 5)
+    for _ in range(times):
+        receiving.cancel()
+        await asyncio.sleep(0.05)
+    assert not receiving.done()  # cleanup must wait for the thread
+    gate.release.set()
+    _, r = await both(sending, receiving)
+    assert isinstance(r, asyncio.CancelledError)
+    assert not list(out.iterdir())
+
+
+async def test_cancel_while_publishing_tells_the_truth(
+    tmp_path: Path, out: Path, monkeypatch
+) -> None:
+    """The file is saved although the user pressed Ctrl+C: neither side may say otherwise."""
+    gate = Gate(PartFile.publish)
+    monkeypatch.setattr(PartFile, "publish", lambda self: gate(self))
+    source, data = make_source(tmp_path, 10)
+    a, b = pipe()
+    saved: list[Path] = []
+    sending = asyncio.ensure_future(send_file(a, source, yes))
+    receiving = asyncio.ensure_future(receive_file(b, out, yes, on_saved=saved.append))
+    assert await asyncio.to_thread(gate.entered.wait, 5)
+    receiving.cancel()
+    await asyncio.sleep(0.05)
+    gate.release.set()
+    s, r = await both(sending, receiving)
+    assert isinstance(r, asyncio.CancelledError)
+    assert saved == [out / "demo.bin"] and saved[0].read_bytes() == data
+    assert isinstance(s, DeliveryUnconfirmedError)
+
+
 # ---------------------------------------------------------------- lost result
+
+
+async def test_tampered_result_is_unconfirmed(tmp_path: Path, out: Path) -> None:
+    source, _ = make_source(tmp_path, 10)
+    a, b = pipe()
+    b.tamper = lambda f: f[:-1] + bytes([f[-1] ^ 1]) if f[0] == MsgType.TRANSFER_RESULT else f
+    s, r = await both(send_file(a, source, yes), receive_file(b, out, yes))
+    assert isinstance(s, DeliveryUnconfirmedError)
+    assert r.path.exists()
 
 
 async def test_lost_result_is_unconfirmed(tmp_path: Path, out: Path) -> None:

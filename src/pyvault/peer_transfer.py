@@ -27,10 +27,10 @@ from typing import Any, TypeVar
 
 from .config import CHUNK_SIZE, MAX_CONTROL_PLAINTEXT, MAX_PAYLOAD_BYTES, RESULT_TIMEOUT_S
 from .exceptions import (
+    AuthenticationError,
     DeliveryUnconfirmedError,
     FileSafetyError,
     IntegrityError,
-    PeerAbortedError,
     ProtocolError,
     PyVaultError,
 )
@@ -142,13 +142,16 @@ def _failure(status: str) -> PyVaultError:
 
 
 async def _in_thread(fn: Callable[..., T], *args: Any) -> T:
-    """Run blocking disk work. If cancelled, wait for it to end first, so that cleanup never
-    runs while the thread still uses the file."""
+    """Run blocking disk work. If cancelled, even repeatedly, wait for it to end first, so that
+    cleanup never runs while the thread still uses the file."""
     task = asyncio.get_running_loop().run_in_executor(_DISK, fn, *args)
     try:
         return await asyncio.shield(task)
     except asyncio.CancelledError:
-        await asyncio.wait({task})
+        while not task.done():
+            with contextlib.suppress(asyncio.CancelledError):
+                await asyncio.wait({task})
+        task.exception()  # mark a failure as seen: the cancellation matters more
         raise
 
 
@@ -225,9 +228,9 @@ async def _stream(
 def _check_answer(answer: asyncio.Future[tuple[MsgType, bytes]], done_sent: bool) -> None:
     try:
         _, plaintext = answer.result()
-    except PeerAbortedError:
-        raise
-    except ProtocolError:
+    except (ProtocolError, AuthenticationError):
+        # Even an authenticated ABORT proves nothing here: the receiver may have been stopped
+        # just after it saved the file.
         if done_sent:
             raise DeliveryUnconfirmedError(UNCONFIRMED) from None
         raise
@@ -247,14 +250,19 @@ async def receive_file(
     ask: AskUser,
     progress: Progress = _quiet,
     on_metadata: Callable[[Metadata], None] = lambda _: None,
+    on_saved: Callable[[Path], None] = lambda _: None,
 ) -> ReceiveResult:
-    """Receive one file into ``folder``. The final name appears only after verification."""
+    """Receive one file into ``folder``. The final name appears only after verification.
+
+    ``on_saved`` is called as soon as the file has its final name, even if a cancellation then
+    keeps this function from returning.
+    """
     session = await run_handshake(transport, Role.RECEIVER)
     await session.confirm_sas(ask)
     try:
         _, plaintext = await session.receive({MsgType.METADATA})
         meta = parse_metadata(plaintext)
-        path, digest = await _save(session, folder, meta, progress, on_metadata)
+        path, digest = await _save(session, folder, meta, progress, on_metadata, on_saved)
         acknowledged = True
         try:
             await session.send(MsgType.TRANSFER_RESULT, _encode(status="OK"))
@@ -277,13 +285,14 @@ async def _save(
     meta: Metadata,
     progress: Progress,
     on_metadata: Callable[[Metadata], None],
+    on_saved: Callable[[Path], None],
 ) -> tuple[Path, str]:
+    refusal = "REJECTED"
+    part: PartFile | None = None
     try:
-        part = await _in_thread(PartFile, folder, meta.filename, meta.size)
-    except FileSafetyError:
-        await _refuse(session, "REJECTED")
-        raise
-    try:
+        part = PartFile(folder, meta.filename, meta.size)
+        await _in_thread(part.create)
+        refusal = "IO_ERROR"
         on_metadata(meta)  # after PartFile checked the name, so it is safe to display
         received = 0
         progress(0, meta.size)
@@ -304,10 +313,13 @@ async def _save(
             raise IntegrityError("the file is damaged (SHA-256 mismatch); nothing was saved")
         return await _in_thread(part.publish), digest
     except FileSafetyError:
-        await _refuse(session, "IO_ERROR")
+        await _refuse(session, refusal)
         raise
     finally:
-        part.discard()
+        if part is not None:
+            part.discard()
+            if part.published is not None:
+                on_saved(part.published)
 
 
 async def _refuse(session: SecureSession, status: str) -> None:

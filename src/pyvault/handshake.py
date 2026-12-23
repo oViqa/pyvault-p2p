@@ -37,7 +37,13 @@ from .crypto_engine import (
     transcript_hash,
     verify_commitment,
 )
-from .exceptions import AuthenticationError, DeclinedError, PeerAbortedError, ProtocolError
+from .exceptions import (
+    AuthenticationError,
+    ConnectionLostError,
+    DeclinedError,
+    PeerAbortedError,
+    ProtocolError,
+)
 from .protocol import (
     HANDSHAKE_VALUE_SIZE,
     SAS_CONFIRM_PLAINTEXT,
@@ -207,7 +213,7 @@ async def run_handshake(
             return await _receiver(transport, timeout)
     except TimeoutError:
         await transport.close()
-        raise ProtocolError("handshake timed out") from None
+        raise ConnectionLostError("handshake timed out") from None
     except BaseException:
         await transport.close()
         raise
