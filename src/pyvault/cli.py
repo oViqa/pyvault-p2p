@@ -548,7 +548,7 @@ def history_clear() -> None:
         if not total:
             typer.echo("The history is empty.")
             return
-        typer.echo(f"Delete all {total} records? This cannot be undone. [y/N] ", nl=False)
+        typer.echo(f"Delete all records ({total})? This cannot be undone. [y/N] ", nl=False)
         try:
             answer = input().strip().lower()
         except EOFError:
@@ -559,7 +559,7 @@ def history_clear() -> None:
         if answer not in ("y", "yes"):
             typer.echo("Nothing was deleted.")
             raise typer.Exit(int(ExitCode.DECLINED))
-        typer.echo(f"Deleted {store.clear()} records.")
+        typer.echo(f"Deleted records: {store.clear()}")
 
 
 def main() -> None:
