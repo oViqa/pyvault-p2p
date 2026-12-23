@@ -208,7 +208,11 @@ docs/                  design, protocol, threat model, decisions, guides
 | [docs/protocol.md](docs/protocol.md) | Wire protocol v2 specification |
 | [docs/threat_model.md](docs/threat_model.md) | Attackers, assets and mitigations |
 | [docs/decisions/](docs/decisions/) | Architecture decision records |
-| [docs/security_review.md](docs/security_review.md) | Security self-review: checklist, findings and fixes |
+| [docs/security_review.md](docs/security_review.md) | Three AI security reviews: findings, fixes, accepted risks |
+| [docs/test_results.md](docs/test_results.md) | Every recorded test and measurement, and what was not run |
+| [docs/cahier_des_charges_fr.md](docs/cahier_des_charges_fr.md) | Cahier des charges (French) |
+| [docs/guide_utilisateur_fr.md](docs/guide_utilisateur_fr.md) | User guide (French) |
+| [docs/soutenance_fr.md](docs/soutenance_fr.md) | Defence guide: plan, demo, likely questions (French) |
 | [docs/demo.md](docs/demo.md) | Two-network demo runbook |
 | [docs/status.md](docs/status.md) | Current status and open risks |
 | [docs/costs.md](docs/costs.md) | Why it costs nothing to run |
