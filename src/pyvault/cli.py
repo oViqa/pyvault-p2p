@@ -5,19 +5,23 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import getpass
+import io
 import ipaddress
 import logging
 import os
+import signal
 import sys
 import threading
 import time
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Iterator
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, cast
 
 import typer
 
 from . import __version__
+from . import history as store
 from .config import DEMO_SECRET_ENV, PUBLIC_DEMO_RELAY_BYTE_CAP, ServerLimits, resolve_server
 from .exceptions import ExitCode, PyVaultError
 from .signaling_server import format_room_code, normalize_room_code
@@ -35,6 +39,8 @@ probe_app = typer.Typer(
     help="Connectivity probe with synthetic, unencrypted filler data. Not a file transfer.",
 )
 app.add_typer(probe_app, name="probe")
+history_app = typer.Typer(no_args_is_help=True, help="Transfers recorded with --history.")
+app.add_typer(history_app, name="history")
 
 MIN_SECRET_LEN = 20
 
@@ -54,13 +60,31 @@ def _root(
     pass
 
 
+def _printable(text: str) -> str:
+    """Replace characters that could control the terminal or reorder the text."""
+    return "".join(c if c.isprintable() else "?" for c in text)
+
+
+async def _stoppable(coro: Coroutine[Any, Any, None]) -> None:
+    """Closing the terminal or a shutdown must clean up like Ctrl+C, which asyncio handles.
+
+    Windows has no such signals: a closed window there can leave a ``.part`` file.
+    """
+    task = asyncio.current_task()
+    if sys.platform != "win32" and task is not None:
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            if signal.getsignal(number) is not signal.SIG_IGN:  # respect nohup
+                asyncio.get_running_loop().add_signal_handler(number, task.cancel)
+    await coro
+
+
 def _run(coro: Coroutine[Any, Any, None]) -> None:
     try:
-        asyncio.run(coro)
+        asyncio.run(_stoppable(coro))
     except PyVaultError as exc:
-        typer.secho(f"error: {exc}", fg="red", err=True)
+        typer.secho(f"error: {_printable(str(exc))}", fg="red", err=True)
         raise typer.Exit(int(exc.exit_code)) from None
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, asyncio.CancelledError):
         typer.secho("cancelled", fg="yellow", err=True)
         raise typer.Exit(130) from None
 
@@ -80,6 +104,14 @@ TransportOpt = Annotated[str, typer.Option("--transport", help="auto | direct | 
 AccessOpt = Annotated[
     bool,
     typer.Option("--access-prompt", help=f"Ask for the demo secret (else ${DEMO_SECRET_ENV})."),
+]
+HistoryOpt = Annotated[
+    bool,
+    typer.Option(
+        "--history",
+        help="Record time, result, size, path type and duration on this computer. "
+        "Never the file name, codes or addresses.",
+    ),
 ]
 
 
@@ -274,11 +306,14 @@ class _ProgressLine:
         self._start = self._last = time.perf_counter()
         self._enabled = sys.stderr.isatty()
         self._open = False
+        self._streaming = False
+        self.seconds: float | None = None  # from the first progress call to finish()
 
     def __call__(self, done: int, total: int) -> None:
         now = time.perf_counter()
         if done == 0:
             self._start = now
+            self._streaming = True
         if not self._enabled or (done < total and now - self._last < 0.2):
             return
         self._last = now
@@ -289,9 +324,69 @@ class _ProgressLine:
         self._open = True
 
     def finish(self) -> None:
+        if self._streaming:
+            self.seconds = time.perf_counter() - self._start
         if self._open:
             typer.echo(err=True)
             self._open = False
+
+
+@dataclass
+class _Attempt:
+    """What a transfer reports about itself while it runs."""
+
+    line: _ProgressLine = field(default_factory=_ProgressLine)
+    path: str | None = None
+    size: int | None = None
+    saved: Path | None = None
+    done: bool = False
+
+
+_RESULTS = {
+    int(ExitCode.DECLINED): "declined",
+    int(ExitCode.UNCONFIRMED): "unconfirmed",
+    130: "cancelled",
+}
+
+
+def _run_transfer(
+    coro: Coroutine[Any, Any, None], attempt: _Attempt, direction: str, keep: bool
+) -> None:
+    """Run the transfer and, if the user asked for it, record how it ended.
+
+    The record is written after the event loop has stopped, whatever the outcome.
+    """
+    result = "failed"
+    try:
+        _run(coro)
+    except typer.Exit as exc:
+        result = _RESULTS.get(exc.exit_code, "failed")
+        raise
+    finally:
+        if keep and attempt.path:  # without a path, no peer was ever connected
+            _record(attempt, direction, "ok" if attempt.done else result)
+
+
+def _record(attempt: _Attempt, direction: str, result: str) -> None:
+    """Never raises: the history must not change the exit code of a transfer."""
+    try:
+        seconds = attempt.line.seconds
+        store.add(
+            store.Record(
+                finished_at=int(time.time()),
+                direction=direction,
+                result=result,
+                size=attempt.size,
+                path=attempt.path or "",
+                duration_ms=None if seconds is None else round(seconds * 1000),
+            )
+        )
+    except (Exception, KeyboardInterrupt) as exc:
+        reason = str(exc) if isinstance(exc, PyVaultError) else type(exc).__name__
+        with contextlib.suppress(OSError):
+            typer.secho(
+                f"warning: this transfer is not in the history: {reason}", fg="yellow", err=True
+            )
 
 
 @app.command()
@@ -302,6 +397,7 @@ def send(
     bind: Annotated[str, typer.Option(help="Direct listener interface.")] = "127.0.0.1",
     advertise: Annotated[str | None, typer.Option(help="Address to advertise for direct.")] = None,
     access_prompt: AccessOpt = False,
+    history: HistoryOpt = False,
 ) -> None:
     """Send one file, end-to-end encrypted, to the person who enters the room code."""
     from .file_manager import SourceFile
@@ -311,6 +407,8 @@ def send(
     url = resolve_server(server)
     mode = _mode(transport)
     _require_terminal()
+    access = _access_secret(access_prompt)
+    attempt = _Attempt()
 
     def on_room(code: str) -> None:
         typer.secho(f"Room code: {format_room_code(code)}", bold=True)
@@ -318,13 +416,14 @@ def send(
 
     async def go() -> None:
         source = SourceFile(file)
-        line = _ProgressLine()
+        attempt.size = source.size
         try:
-            access = _access_secret(access_prompt)
             path = await host_session(url, mode, bind, advertise, access, typer.echo, on_room)
-            result = await send_file(path, source, _ask_safety_code, line)
+            attempt.path = path.kind
+            result = await send_file(path, source, _ask_safety_code, attempt.line)
+            attempt.done = True
         finally:
-            line.finish()
+            attempt.line.finish()
             source.close()
         typer.secho(
             f"SENT  {source.name}  {result.size} bytes  path={path.kind}  "
@@ -332,7 +431,7 @@ def send(
             fg="green",
         )
 
-    _run(go())
+    _run_transfer(go(), attempt, "sent", history)
 
 
 @app.command()
@@ -346,6 +445,7 @@ def receive(
         typer.Option(help="Network the receiver may connect to directly (repeatable)."),
     ] = None,
     access_prompt: AccessOpt = False,
+    history: HistoryOpt = False,
 ) -> None:
     """Receive one file. It is saved only after the safety code and SHA-256 checks."""
     from .file_manager import prepare_folder
@@ -360,19 +460,30 @@ def receive(
         raise typer.BadParameter(str(exc)) from None
     nets = list(allow_direct_net or DEFAULT_DIRECT_NETS)
     _require_terminal()
+    access = _access_secret(access_prompt)
+    attempt = _Attempt()
+
+    def on_saved(file: Path) -> None:
+        attempt.saved = file
 
     def on_metadata(meta: Metadata) -> None:
+        attempt.size = meta.size
         typer.echo(f"Receiving {meta.filename} ({meta.size} bytes)")
 
     async def go() -> None:
         folder = prepare_folder(out)
-        access = _access_secret(access_prompt)
         path = await join_session(url, code, mode, nets, access, typer.echo)
-        line = _ProgressLine()
+        attempt.path = path.kind
         try:
-            result = await receive_file(path, folder, _ask_safety_code, line, on_metadata)
+            result = await receive_file(
+                path, folder, _ask_safety_code, attempt.line, on_metadata, on_saved=on_saved
+            )
+            attempt.done = True
         finally:
-            line.finish()
+            attempt.line.finish()
+            if attempt.saved and not attempt.done:  # stopped too late: say so
+                attempt.done = True
+                typer.echo(f"The file was already complete and saved: {attempt.saved}")
         typer.secho(
             f"RECEIVED  {result.path}  {result.size} bytes  path={path.kind}  "
             f"sha256={result.sha256}",
@@ -381,8 +492,70 @@ def receive(
         if not result.acknowledged:
             typer.secho("warning: the sender could not be told that it worked", fg="yellow")
 
-    _run(go())
+    _run_transfer(go(), attempt, "received", history)
+
+
+# ---------------------------------------------------------------- history
+
+
+@contextlib.contextmanager
+def _history_errors() -> Iterator[None]:
+    try:
+        yield
+    except PyVaultError as exc:
+        typer.secho(f"error: {exc}", fg="red", err=True)
+        raise typer.Exit(int(exc.exit_code)) from None
+
+
+@history_app.command("list")
+def history_list(
+    limit: Annotated[
+        int, typer.Option(min=1, max=store.MAX_LIST, help="How many, newest first.")
+    ] = 20,
+) -> None:
+    """Show the most recent recorded transfers."""
+    with _history_errors():
+        records = store.latest(limit)
+    if not records:
+        typer.echo("The history is empty. Use --history with send or receive to record a transfer.")
+        return
+    typer.echo(
+        f"{'TIME (UTC)':<19}  {'DIRECTION':<9}  {'RESULT':<11}  {'PATH':<6}  {'BYTES':>12}  SECONDS"
+    )
+    for r in records:
+        size = "-" if r.size is None else str(r.size)
+        seconds = "-" if r.duration_ms is None else f"{r.duration_ms / 1000:.1f}"
+        typer.echo(
+            f"{r.time:<19}  {r.direction:<9}  {r.result:<11}  {r.path:<6}  {size:>12}  {seconds:>7}"
+        )
+
+
+@history_app.command("clear")
+def history_clear() -> None:
+    """Delete all recorded transfers, after a confirmation. Files are not touched."""
+    with _history_errors():
+        total = store.count()
+        if not total:
+            typer.echo("The history is empty.")
+            return
+        typer.echo(f"Delete all {total} records? This cannot be undone. [y/N] ", nl=False)
+        try:
+            answer = input().strip().lower()
+        except EOFError:
+            answer = ""
+        except KeyboardInterrupt:
+            typer.secho("\ncancelled", fg="yellow", err=True)
+            raise typer.Exit(130) from None
+        if answer not in ("y", "yes"):
+            typer.echo("Nothing was deleted.")
+            raise typer.Exit(int(ExitCode.DECLINED))
+        typer.echo(f"Deleted {store.clear()} records.")
 
 
 def main() -> None:
+    # Redirected output may use an encoding that lacks a letter of the peer's file name. Print
+    # an escape instead of crashing.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="backslashreplace")
     app()

@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import socket
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
-from pyvault import __version__
+from pyvault import __version__, cli
 from pyvault.cli import app
 from pyvault.config import DEMO_SECRET_ENV
+from pyvault.exceptions import ProtocolError
 
 SECRET = "CANARY-" * 4
 runner = CliRunner()
@@ -79,3 +82,35 @@ def test_piped_answer_is_refused(tmp_path: Path) -> None:
         result = runner.invoke(app, args, input="y\n")
         assert result.exit_code == 2
         assert "interactive terminal" in result.output
+
+
+def test_errors_cannot_control_the_terminal(capsys) -> None:
+    """Defence in depth: an error text that contains untrusted characters is made harmless."""
+
+    async def fail() -> None:
+        raise ProtocolError("bad \x1b[2J\x07\u202e\ntext")
+
+    with pytest.raises(typer.Exit) as caught:
+        cli._run(fail())
+    assert caught.value.exit_code == 5
+    assert capsys.readouterr().err == "error: bad ?[2J???text\n"
+
+
+def test_ctrl_c_after_saving_tells_where_the_file_is(monkeypatch, capsys, tmp_path) -> None:
+    saved = tmp_path / "demo.bin"
+
+    async def join(*_: object) -> SimpleNamespace:
+        return SimpleNamespace(kind="direct")
+
+    async def receive(*_: object, on_saved, **__: object) -> None:
+        on_saved(saved)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_require_terminal", lambda: None)
+    monkeypatch.setattr("pyvault.transport.join_session", join)
+    monkeypatch.setattr("pyvault.peer_transfer.receive_file", receive)
+    with pytest.raises(typer.Exit) as caught:
+        cli.receive("123-456", out=tmp_path)
+    assert caught.value.exit_code == 130
+    output = capsys.readouterr()
+    assert str(saved) in output.out + output.err
