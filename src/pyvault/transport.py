@@ -14,7 +14,7 @@ import asyncio
 import contextlib
 import ipaddress
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -190,6 +190,7 @@ class DirectListener:
     accepted: asyncio.Future[tuple[asyncio.StreamReader, asyncio.StreamWriter]]
     host: str
     port: int
+    claimed: bool = False  # True once a session owns the accepted connection
 
     async def close(self) -> None:
         # Stop listening only. Do not await wait_closed(): since Python 3.12 it also waits for
@@ -197,6 +198,8 @@ class DirectListener:
         self.server.close()
         if not self.accepted.done():
             self.accepted.cancel()
+        elif not self.claimed and not self.accepted.cancelled():
+            self.accepted.result()[1].close()  # accepted, but path selection failed
 
 
 async def open_listener(bind_host: str) -> DirectListener:
@@ -242,6 +245,7 @@ async def sender_establish(
                     reader, writer = await listener.accepted
             except TimeoutError as exc:
                 raise ConnectivityError("receiver did not connect directly") from exc
+            listener.claimed = True
             return TcpTransport(reader, writer)
         if pair.relay_token is None:
             raise ConnectivityError("relay chosen but not available")
@@ -271,7 +275,11 @@ async def receiver_establish(
                         reader, writer = await asyncio.open_connection(host, port)
                     except OSError:
                         continue
-                    await sig.send_path("direct")
+                    try:
+                        await sig.send_path("direct")
+                    except BaseException:
+                        writer.close()
+                        raise
                     return TcpTransport(reader, writer)
         except TimeoutError:
             pass
@@ -283,3 +291,57 @@ async def receiver_establish(
         raise ConnectivityError("relay not available for this session")
     await sig.send_path("relay")
     return await RelayTransport.open(server, pair.relay_token)
+
+
+# ---------------------------------------------------------------- pairing + path in one call
+
+
+async def host_session(
+    server: str,
+    mode: Mode,
+    bind_host: str,
+    advertise: str | None,
+    access: str | None,
+    report: Callable[[str], None],
+    on_room: Callable[[str], None],
+) -> Transport:
+    """Create a room, wait for the peer and return the established transport."""
+    listener: DirectListener | None = None
+    caps = sender_caps(mode)
+    candidates: list[dict[str, Any]] = []
+    if "direct" in caps:
+        listener = await open_listener(bind_host)
+        adv = advertise or bind_host
+        if adv not in ("0.0.0.0", "::"):  # noqa: S104 # nosec B104 - we refuse to advertise it
+            candidates.append({"host": adv, "port": listener.port})
+    try:
+        async with SignalingClient(server, access) as sig:
+            on_room(await sig.register(caps, candidates))
+            pair = await sig.wait_paired()
+            report("paired; waiting for the peer's path decision")
+            transport = await sender_establish(sig, pair, listener, server)
+            await sig.leave()
+    finally:
+        if listener is not None:
+            await listener.close()  # keeps the connection if a session claimed it
+    report(f"path established: {transport.kind}")
+    return transport
+
+
+async def join_session(
+    server: str,
+    room: str,
+    mode: Mode,
+    direct_nets: Sequence[str],
+    access: str | None,
+    report: Callable[[str], None],
+) -> Transport:
+    """Join a room, choose the path and return the established transport."""
+    nets = parse_networks(direct_nets)
+    async with SignalingClient(server, access) as sig:
+        pair = await sig.join(room, sender_caps(mode))
+        report("paired; choosing a path")
+        transport = await receiver_establish(sig, pair, mode, server, nets)
+        await sig.leave()
+    report(f"path established: {transport.kind}")
+    return transport

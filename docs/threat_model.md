@@ -30,8 +30,8 @@ Human channel (in person or by phone): the users compare the SAS. Assumed authen
 | Malicious rendezvous | room codes, caps, candidates, relay tokens, client IPs | pair the wrong peers, swap candidates, DoS | SAS does not trust the server; candidate allow-list; no keys in signaling | `test_signaling`, `test_transport` | DoS; learns who talks to whom and when |
 | Malicious relay / tunnel (Cloudflare) | public keys, commitment, nonces, ciphertext sizes, timing, IPs | same as active MITM | same as MITM; outer TLS is not relied on for end-to-end security | `test_relay` + handshake tests | as MITM |
 | Unintended room joiner (guessed or stolen code) | its own session | join first | one-time code, 120 s, rate limits, SAS mismatch | `test_signaling` | gets the room if faster, but cannot pass SAS without the user's "y" |
-| Malicious authenticated peer | everything it is sent | send oversized, lying or malformed metadata, a wrong digest or a hostile file name | strict metadata validation, size caps, disk preflight, safe basename, no auto-open | `test_transfer`, `test_security` (planned 24 Dec) | can still send a harmful but well-formed file |
-| Local filesystem hazards | — | symlink redirection, name collisions, races | exclusive `.part` in the trusted dir, no-clobber publish | `test_transfer` (planned 24 Dec) | crash leftovers; no secure erasure |
+| Malicious authenticated peer | everything it is sent | send oversized, lying or malformed metadata, a wrong digest or a hostile file name | strict metadata validation, size caps, disk preflight, safe basename, no auto-open | `test_transfer` (hostile names, metadata, sizes, order, digest) | can still send a harmful but well-formed file |
+| Local filesystem hazards | — | symlink redirection, name collisions, races | exclusive `.part` in the trusted dir, no-clobber publish | `test_file_manager` | crash leftovers; no secure erasure |
 
 ## Message-level threats
 

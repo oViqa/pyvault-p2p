@@ -65,3 +65,9 @@ class IntegrityError(PyVaultError):
 
 class FileSafetyError(PyVaultError):
     exit_code = ExitCode.IO
+
+
+class DeliveryUnconfirmedError(PyVaultError):
+    """Everything was sent, but the receiver's verdict never arrived."""
+
+    exit_code = ExitCode.UNCONFIRMED

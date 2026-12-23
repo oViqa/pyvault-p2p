@@ -16,16 +16,7 @@ from dataclasses import dataclass
 from .config import CHUNK_SIZE
 from .exceptions import IntegrityError
 from .protocol import MsgType, protected_header
-from .signaling_client import SignalingClient
-from .transport import (
-    DirectListener,
-    Mode,
-    open_listener,
-    parse_networks,
-    receiver_establish,
-    sender_caps,
-    sender_establish,
-)
+from .transport import Mode, host_session, join_session
 
 Report = Callable[[str], None]
 
@@ -56,45 +47,25 @@ async def probe_host(
     on_room: Callable[[str], None],
 ) -> ProbeResult:
     size = max(1, min(size, CHUNK_SIZE))
-    listener: DirectListener | None = None
-    caps = sender_caps(mode)
-    candidates = []
-    if "direct" in caps:
-        listener = await open_listener(bind_host)
-        adv = advertise or bind_host
-        if adv not in ("0.0.0.0", "::"):  # noqa: S104 # nosec B104 - we refuse to advertise it
-            candidates.append({"host": adv, "port": listener.port})
+    transport = await host_session(server, mode, bind_host, advertise, access, report, on_room)
+    h = hashlib.sha256()
+    t0 = time.perf_counter()
+    rtt = 0.0
     try:
-        async with SignalingClient(server, access) as sig:
-            room = await sig.register(caps, candidates)
-            on_room(room)
-            pair = await sig.wait_paired()
-            report("paired; waiting for the peer's path decision")
-            transport = await sender_establish(sig, pair, listener, server)
-            listener = None  # sender_establish closed it
-            await sig.leave()
-        report(f"path established: {transport.kind}")
-        h = hashlib.sha256()
-        t0 = time.perf_counter()
-        rtt = 0.0
-        try:
-            for i in range(frames):
-                body = _synthetic(i, size)
-                h.update(body)
-                t_send = time.perf_counter()
-                await transport.send_frame(body)
-                echo = await transport.receive_frame(timeout=30)
-                if i == 0:
-                    rtt = (time.perf_counter() - t_send) * 1000
-                if echo != body:
-                    raise IntegrityError("echo differs from what was sent")
-        finally:
-            await transport.close()
-        elapsed = time.perf_counter() - t0
-        return ProbeResult(transport.kind, frames, frames * len(body), rtt, elapsed, h.hexdigest())
+        for i in range(frames):
+            body = _synthetic(i, size)
+            h.update(body)
+            t_send = time.perf_counter()
+            await transport.send_frame(body)
+            echo = await transport.receive_frame(timeout=30)
+            if i == 0:
+                rtt = (time.perf_counter() - t_send) * 1000
+            if echo != body:
+                raise IntegrityError("echo differs from what was sent")
     finally:
-        if listener is not None:
-            await listener.close()
+        await transport.close()
+    elapsed = time.perf_counter() - t0
+    return ProbeResult(transport.kind, frames, frames * len(body), rtt, elapsed, h.hexdigest())
 
 
 async def probe_join(
@@ -106,13 +77,7 @@ async def probe_join(
     access: str | None,
     report: Report,
 ) -> ProbeResult:
-    nets = parse_networks(direct_nets)
-    async with SignalingClient(server, access) as sig:
-        pair = await sig.join(room, sender_caps(mode))
-        report("paired; choosing a path")
-        transport = await receiver_establish(sig, pair, mode, server, nets)
-        await sig.leave()
-    report(f"path established: {transport.kind}")
+    transport = await join_session(server, room, mode, direct_nets, access, report)
     h = hashlib.sha256()
     total = 0
     t0 = time.perf_counter()

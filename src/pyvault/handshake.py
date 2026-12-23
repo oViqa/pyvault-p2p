@@ -153,6 +153,9 @@ class SecureSession:
         except DeclinedError:
             await self.abort("declined")
             raise
+        except asyncio.CancelledError:  # Ctrl+C at the prompt: tell the peer
+            await self.abort("cancelled")
+            raise
         except BaseException:
             await self.close()
             raise

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import socket
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -70,3 +71,11 @@ def test_unreachable_server_is_a_connectivity_error() -> None:
 
 def test_tracebacks_never_show_locals() -> None:
     assert app.pretty_exceptions_show_locals is False
+
+
+def test_piped_answer_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "f").write_bytes(b"x")
+    for args in (["send", str(tmp_path / "f")], ["receive", "123456"]):
+        result = runner.invoke(app, args, input="y\n")
+        assert result.exit_code == 2
+        assert "interactive terminal" in result.output
