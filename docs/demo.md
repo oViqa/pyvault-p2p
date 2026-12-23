@@ -1,6 +1,6 @@
-# Two-network connectivity probe (milestone 1, for 22 Dec)
+# Two-network test: probe, then a real transfer (26 Dec)
 
-**This is connectivity evidence only.** The probe sends random filler frames that are **not
+**The probe (step 3) is connectivity evidence only.** It sends random filler frames that are **not
 encrypted**, and the peer echoes them back. It proves pairing plus a live path between two
 networks, not secure transfer. Never use it with real data.
 
@@ -71,10 +71,25 @@ uv run pyvault probe join 123-456 --server wss://<random>.trycloudflare.com --tr
 
 Both sides should print `PROBE OK path=relay ... sha256=<same 16 hex characters>`.
 
-## 4. Record and clean up
+## 4. Send a real file (only after PROBE OK)
+
+Use a harmless test file of **at most 50 MB**: `--public-demo` cuts a session at 64 MiB.
+
+```
+A: uv run pyvault send demo.bin --server wss://<random>.trycloudflare.com --transport relay --access-prompt
+B: uv run pyvault receive 123-456 --server wss://<random>.trycloudflare.com --transport relay --access-prompt
+```
+
+Call each other and compare the safety code aloud, then both answer `y` within 90 s. A prints
+`SENT`, B prints `RECEIVED` with the same SHA-256, and the file is in B's `received` folder. After
+100 % A may wait up to 3 minutes for B's answer on a slow connection: this is normal.
+
+Then swap: B sends and A receives. The service and the tunnel stay on A.
+
+## 5. Record and clean up
 
 * Write down the date and time, the OS of each computer, both network types (for example "A:
-  home Wi-Fi, B: campus Wi-Fi"), the two PROBE OK lines and the elapsed time. Leave the tunnel
+  home Wi-Fi, B: campus Wi-Fi"), the two PROBE OK lines, the SENT and RECEIVED lines and the elapsed time. Leave the tunnel
   hostname and the secret out of the notes.
 * Stop the tunnel (Ctrl+C in terminal 2), then stop the service (Ctrl+C in terminal 1). The
   tunnel URL stops working immediately.
@@ -88,6 +103,7 @@ Both sides should print `PROBE OK path=relay ... sha256=<same 16 hex characters>
 | `rendezvous refused: room_unavailable` | typo, code already used, or more than 120 s passed | start a new `probe host` |
 | `rendezvous refused: rate_limited` | more than 10 rooms in a minute | wait 1 minute |
 | `relay did not pair both peers` | the other side never connected within 60 s | rerun both quickly |
+| `relay connection closed` after about 64 MiB | the public-demo cap | use a smaller file |
 | Windows Firewall prompt | Python opened a listener | "Cancel" is fine for relay tests |
 
 ## Optional: direct path on one LAN (same Wi-Fi)

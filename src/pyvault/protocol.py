@@ -30,7 +30,7 @@ from .config import (
     TAG_SIZE,
     WIRE_VERSION,
 )
-from .exceptions import ProtocolError
+from .exceptions import ConnectionLostError, ProtocolError
 
 _LEN = struct.Struct("!I")
 _SEQ = struct.Struct("!Q")
@@ -141,11 +141,11 @@ async def read_frame(reader: asyncio.StreamReader, timeout: float = FRAME_READ_T
                 raise ProtocolError("frame size inconsistent with type")
             rest = await reader.readexactly(length - 1)
     except asyncio.IncompleteReadError as exc:
-        raise ProtocolError(
+        raise ConnectionLostError(
             "connection closed mid-frame" if exc.partial else "peer closed"
         ) from exc
     except TimeoutError as exc:
-        raise ProtocolError("frame read timed out") from exc
+        raise ConnectionLostError("frame read timed out") from exc
     return first + rest
 
 

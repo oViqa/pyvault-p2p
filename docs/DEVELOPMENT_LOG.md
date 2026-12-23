@@ -240,15 +240,89 @@ pip-audit no known vulnerabilities.
 
 ---
 
+## M3 — File transfer   (23 Dec 2026)
+
+**Goal:** `pyvault send` and `pyvault receive`.
+
+**Done:** `file_manager.py`, `peer_transfer.py`, both commands, `benchmarks/measure_transfer.py`.
+Pairing code shared by the probe and the transfer moved to `transport.py` (`host_session`,
+`join_session`). Ctrl+C at the safety code question now tells the other side. Closed the open point
+about an accepted direct connection.
+
+**Verification (WSL2, CPython 3.12, and Windows 11, CPython 3.12.16; one computer):**
+
+| Case | Result |
+|---|---|
+| Linux: full suite, 4 runs | 250 passed each time; ruff, format, mypy, bandit clean |
+| Windows: full suite | 241 passed, 5 skipped (need Linux features); the terminal tests are Linux only |
+| Windows console <-> WSL terminal, relay, 5 MiB, each side as sender | same safety codes, same bytes, exit 0 |
+| Refusal on either side; Ctrl+C on Windows | nothing saved, both sides stop |
+
+| Transfer (Linux, `benchmarks/measure_transfer.py`) | Time | Peak RSS sender / receiver |
+|---|---|---|
+| 50 MiB relay | 0.65 s | 48 099 328 / 48 799 744 B |
+| 50 MiB direct | 0.60 s | 47 996 928 / 48 558 080 B |
+| 500 MiB relay | 6.16 s | 48 480 256 / 48 857 088 B |
+| 500 MiB direct | 8.09 s | 48 496 640 / 48 701 440 B |
+
+Memory is under the 50 000 000 B limit and does not grow with the file, but the margin is only
+about 1.1 MB. Speeds are loopback numbers from single runs, not network speeds. In these automated
+runs a script compared the safety codes, not two people.
+
+**Known difference:** on Windows, Ctrl+C at the safety code question exits with 3, not 130.
+
+**Not proven:** two computers, two networks, a tunnel, a slow receiver, files over 500 MiB.
+
+**Next:** M4 end-to-end failures.
+
+---
+
+## M4 — End-to-end failures   (23 Dec 2026)
+
+**Goal:** slow receiver, stalled peer, killed service, Ctrl+C during a transfer.
+
+**Done:** `tests/test_failures.py` (11 tests). They were written before the fixes. Problems found:
+
+| Problem | Seen before the fix | Fix |
+|---|---|---|
+| WebSocket keepalive cut relay transfers to a slow receiver | at 128 KB/s, dead after about 40 s | late pongs no longer close a relay leg |
+| `RelayTransport.close()` and the relay's error message had no deadline | still blocked after 8 s, relay slot not freed | 5 s limit, then hard close |
+| The sender waited 60 s for the result, but about 10 MB can still be on the way | at 64 KB/s the result came after 84.6 s | 180 s |
+| A lost connection exited with 5 (authentication) | killed service: 5 and 5 | `ConnectionLostError`, exit 4, still no fallback |
+| Memory over the limit after 2 GiB: the default thread pool grew to about 20 threads | sender 50 790 400 B at 2 100 MiB, direct | one disk thread |
+
+**Verification (WSL2, CPython 3.12):** 262 passed, including the slow test (receiver paused for
+45 s with the real timeouts); ruff, format, mypy, bandit clean; pip-audit no known vulnerabilities.
+One CLI test failed once while two 2 GiB benchmarks were running (15 s limit for the prompt); it
+passed in every later run.
+
+| Transfer after the fixes (relay and direct at the same time) | Time | Peak RSS sender / receiver |
+|---|---|---|
+| 2 100 MiB relay | 45.21 s | 48 488 448 / 49 049 600 B |
+| 2 100 MiB direct | 46.31 s | 48 173 056 / 48 365 568 B |
+
+| 2 100 MiB relay, Windows (`benchmarks/measure_windows.py`) | 33.91 s | 40 423 424 / 40 755 200 B |
+| 2 100 MiB direct, Windows | 29.29 s | 40 198 144 / 40 775 680 B |
+
+The times are slow because the runs shared the disk. Use the M3 table for speed. The Windows
+script calls the transfer engine directly, without the prompt and the progress line.
+
+**Windows 11, CPython 3.12.16, same PC:** 250 passed, 8 skipped (Linux only), slow test included;
+mypy clean. Windows <-> WSL2 over the relay, 5 MiB, each side as sender: same SHA-256. That check
+used the transfer engine with automatic approval, not two people at the prompt.
+
+**Not proven:** two computers, two networks, a tunnel.
+
+**Next:** two-network test (M5).
+
+---
+
 ## Upcoming milestones (from `docs/implementation_plan.md`, not done yet)
 
 | Milestone | Date | Content | Exit evidence |
 |---|---|---|---|
 | M1.2 two-network probe | 22 Dec | Hiba runs `docs/demo.md` across two networks | two PROBE OK lines recorded here |
-| M2 crypto | 23 Dec | `crypto_engine.py`, `handshake.py`, vectors, negative tests, design review | `tests/test_crypto.py`, `tests/test_handshake.py` |
-| M3 file transfer | 24 Dec | `file_manager.py`, `peer_transfer.py`, `send`/`receive`, first RSS | edge-size tests 0 / 1 / 65 535 / 65 536 / 65 537 B / 50 MB |
-| M4 end-to-end | 25 Dec | relay transfer, timeouts, Ctrl+C, exit codes | `test_transfer`, `test_cli` |
 | M5 real networks | 26 Dec | two networks, both directions, Windows ↔ Linux | redacted evidence |
-| M6 hardening | 27 Dec | > 2 GiB, memory, slow reader, security review, SQLite history | benchmarks, `docs/security_review.md` |
+| M6 hardening | 27 Dec | security review, SQLite history | benchmarks, `docs/security_review.md` |
 | M7 release | 28–29 Dec | GUI if feasible, French docs, clean install, archive + SHA-256 | release candidate |
 | Submission | 30 Dec | final checklist | — |

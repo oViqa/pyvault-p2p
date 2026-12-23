@@ -2,7 +2,8 @@
 
 Status: **frozen for implementation on 21 Dec 2026** (approved architecture, ADR-002/003).
 Framing, signaling and relay are implemented and tested. Handshake and records were
-implemented on 22 Dec (`handshake.py`, `crypto_engine.py`); self-review: docs/security_review.md. Nothing in this document claims a security proof for the
+implemented on 22 Dec (`handshake.py`, `crypto_engine.py`); self-review: docs/security_review.md.
+File transfer was implemented on 23 Dec (`peer_transfer.py`, `file_manager.py`). Nothing in this document claims a security proof for the
 adapted handshake (see ADR-003).
 
 ## 1. Original requirements and approved changes
@@ -36,7 +37,9 @@ frame = uint32_be(body_length) || body          body_length excludes the 4 prefi
 * Maximum body 65 561 and maximum frame 65 565 bytes (full chunk: 1 + 8 + 65 536 + 16).
 * TCP reader (`protocol.read_frame`): `readexactly(4)`, reject 0 or > 65 561, `readexactly(1)`
   for the type, check the length against that type's bounds, then read the rest. One deadline
-  covers the whole frame. Sending a frame also has a 60 s deadline. EOF at any stage is a `ProtocolError`.
+  covers the whole frame. Sending a frame also has a 60 s deadline. EOF or
+  a missed deadline is a `ConnectionLostError`, a kind of `ProtocolError`: the session ends, with
+  no fallback.
 * Relay: exactly one complete frame per binary WebSocket message (`protocol.decode_frame`).
   Text after admission is a violation. No base64.
 
@@ -105,7 +108,8 @@ R→S seq 1 TRANSFER_RESULT {"status":"OK"}      (only after verified publicatio
 Control JSON is UTF-8 and at most 4 096 bytes. Duplicate keys, unknown keys, booleans used as
 integers, non-finite numbers and negative values are rejected. TRANSFER_RESULT status is one
 of `OK`, `HASH_MISMATCH`, `SIZE_MISMATCH`, `IO_ERROR` or `REJECTED`. ABORT carries
-`{"code": <short code>}` only. A zero-byte file has zero chunks and the SHA-256 of b"".
+`{"code": <short code>}` only. The receiver may send a result other than `OK` at any time after
+METADATA; the sender then stops. A zero-byte file has zero chunks and the SHA-256 of b"".
 
 ## 5. Signaling v1 (`/signal`, JSON text, at most 4 096 bytes, `"v": 1`)
 
@@ -135,7 +139,9 @@ after 60 s. When both legs have joined, each leg receives `{"v":1,"type":"relay_
 that, only binary frames are accepted, each checked with `decode_frame`. Further limits: 8 GiB
 per session (64 MiB with `--public-demo`), 8 concurrent sessions (2 in public demo), a 120 s
 idle timeout and a 4-message receive queue per leg. Sends await the write buffer, which gives
-backpressure. When either leg closes, both close. The relay never dials out.
+backpressure. WebSocket pings are sent, but a late pong does not close a relay leg: behind a slow
+receiver the pong waits in the same queue as the data. The frame deadlines and the idle timeout
+detect a dead peer instead. Closing waits at most 5 s. When either leg closes, both close. The relay never dials out.
 
 ## 7. State tables
 
@@ -152,11 +158,15 @@ Receiver: `JOINED` → `PATH` → `HS_KEY` → `COMMIT_SENT` → `HS_DONE` (afte
 | SAS_PROMPT | local y/N, peer SAS_CONFIRM may arrive early and is held, no metadata | 90 s | ABORT, close |
 | CONFIRMED (R) | METADATA seq 1 only | 60 s | ABORT, close |
 | RECEIVING | DATA_CHUNK with exact next seq and size, or TRANSFER_DONE after the last chunk | 60 s per frame | delete own `.part`, ABORT |
-| WAIT_RESULT (S) | TRANSFER_RESULT | 60 s | report "delivery unconfirmed" |
+| WAIT_RESULT (S) | TRANSFER_RESULT | 180 s (longer than the relay idle timeout, because the last chunks may still be on their way) | report "delivery unconfirmed" |
 | Room | register → waiting (120 s) → paired (consumed) → forwarding (≤ 30 min) | see §5 | remove room, revoke tokens |
 | Relay leg | auth (10 s) → waiting peer (token life) → pumping (idle 120 s) | see §6 | close both legs, drop session |
 
+File rules of the receiver: only a plain file name is accepted (at most 240 UTF-8 bytes, no path
+separators, control or invisible characters, Windows device names), else `REJECTED`. A leading dot
+gets the prefix `_`. A name that exists gets ` (1)`, ` (2)`…
+
 ## 8. CLI exit codes
 
-0 success · 2 usage · 3 declined (SAS refused, EOF, timeout) · 4 connectivity · 5 authentication
-or protocol violation · 6 integrity · 7 file I/O or safety · 8 delivery unconfirmed · 130 Ctrl+C.
+0 success · 2 usage · 3 declined (SAS refused, EOF, timeout) · 4 connectivity, including a connection
+lost during the session · 5 authentication or protocol violation, or stopped by the other side · 6 integrity · 7 file I/O or safety · 8 delivery unconfirmed · 130 Ctrl+C.

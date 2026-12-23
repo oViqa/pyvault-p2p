@@ -20,11 +20,12 @@ import contextlib
 import json
 import re
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
-from .config import CHUNK_SIZE, FRAME_READ_TIMEOUT_S, MAX_CONTROL_PLAINTEXT, MAX_PAYLOAD_BYTES
+from .config import CHUNK_SIZE, MAX_CONTROL_PLAINTEXT, MAX_PAYLOAD_BYTES, RESULT_TIMEOUT_S
 from .exceptions import (
     DeliveryUnconfirmedError,
     FileSafetyError,
@@ -39,7 +40,6 @@ from .protocol import MsgType, Role
 from .transport import Transport
 
 MAX_TRANSFER_S = 24 * 3600.0  # the sender listens for an early refusal during the whole transfer
-RESULT_TIMEOUT_S = FRAME_READ_TIMEOUT_S
 REASON_WAIT_S = 2.0  # after a failed send, time allowed for the peer's reason to arrive
 DRAIN_TIMEOUT_S = 5.0
 UNCONFIRMED = "the file was sent, but the receiver did not confirm it; ask them to check"
@@ -48,6 +48,10 @@ Progress = Callable[[int, int], None]
 """progress(bytes_done, bytes_total)"""
 
 T = TypeVar("T")
+
+# One thread is enough, since a transfer does one disk operation at a time. The default pool
+# grows to about 20 threads, and each one costs memory.
+_DISK = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pyvault-disk")
 
 
 @dataclass(frozen=True)
@@ -140,7 +144,7 @@ def _failure(status: str) -> PyVaultError:
 async def _in_thread(fn: Callable[..., T], *args: Any) -> T:
     """Run blocking disk work. If cancelled, wait for it to end first, so that cleanup never
     runs while the thread still uses the file."""
-    task = asyncio.ensure_future(asyncio.to_thread(fn, *args))
+    task = asyncio.get_running_loop().run_in_executor(_DISK, fn, *args)
     try:
         return await asyncio.shield(task)
     except asyncio.CancelledError:

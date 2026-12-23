@@ -53,8 +53,9 @@ Also fixed: cancelling `abort()` while it was blocked could skip closing the con
 
 | Severity | Point | Plan |
 |---|---|---|
-| Low | If path selection fails after a direct connection was accepted, that connection is not closed explicitly. | fix with `peer_transfer.py` |
+| Fixed 23 Dec | If path selection failed after a direct connection was accepted, that connection was not closed explicitly. | `test_accepted_connection_closed_if_path_selection_fails` |
 | Low | Anyone who can reach the direct listener can take its only slot. This blocks the transfer; the SAS check still protects the content. | accepted, documented |
 | Low | One client can use up the connection cap. This blocks the service but exposes nothing. | accepted for a short demo |
-| To test | A very slow receiver might trigger the 20 s WebSocket keepalive and cut a relay transfer. Not reproduced. | slow-reader test with M4/M6 |
-| To check | File names, sizes, paths and disk handling | review again after M3 |
+| Fixed 23 Dec | A slow receiver triggered the WebSocket keepalive and cut the relay transfer after about 40 s (reproduced at 128 KB/s). | `test_keepalive_does_not_cut_a_slow_receiver`, `test_receiver_paused_for_45_s_with_real_timeouts` (slow) |
+| Fixed 23 Dec | A peer that stopped reading could block `RelayTransport.close()` and keep a relay slot: closing and sending the error message had no deadline. Same kind of problem as findings 1 and 2, missed on the relay path. | `test_stalled_peer_cannot_block_relay_send_or_close` |
+| To check | File names, sizes, paths and disk handling | written and tested on 23 Dec (`test_file_manager`, `test_transfer`), **not reviewed yet**; 27 Dec |

@@ -12,6 +12,7 @@ The relay never opens outbound connections, so a client cannot make it reach an 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import secrets
@@ -19,16 +20,28 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from websockets.asyncio.connection import Connection
 from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
-from .config import RELAY_TOKEN_BYTES, SIGNAL_VERSION, ServerLimits
+from .config import CLOSE_TIMEOUT_S, RELAY_TOKEN_BYTES, SIGNAL_VERSION, ServerLimits
 from .exceptions import ProtocolError
 from .protocol import decode_frame
 
 log = logging.getLogger("pyvault.relay")
 AUTH_TIMEOUT_S = 10.0
 Clock = Callable[[], float]
+
+
+async def close_ws(ws: Connection) -> None:
+    """Close, but never wait long: close() first waits for the write buffer, without a deadline,
+    so a peer that stops reading could block it forever."""
+    try:
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(CLOSE_TIMEOUT_S):
+                await ws.close()
+    finally:
+        ws.transport.abort()  # no effect if already closed
 
 
 @dataclass
@@ -91,6 +104,9 @@ class RelayRegistry:
     # -- serving ---------------------------------------------------------------------------
     async def handle(self, conn: ServerConnection) -> None:
         sess: RelaySession | None = None
+        # Pings continue, but a late pong is no error here: it waits behind the data of a slow
+        # peer. The idle timeout below detects a dead leg.
+        conn.ping_timeout = None
         try:
             async with asyncio.timeout(AUTH_TIMEOUT_S):
                 raw = await conn.recv()
@@ -119,9 +135,9 @@ class RelayRegistry:
             if sess is not None:
                 sess.done.set()
                 for leg in list(sess.legs.values()):
-                    await leg.close()  # either leg leaving closes both
+                    await close_ws(leg)  # either leg leaving closes both
                 self._sessions.pop(sess.sid, None)
-            await conn.close()
+            await close_ws(conn)
 
     def _admit(self, raw: str | bytes) -> tuple[RelaySession, str]:
         if not isinstance(raw, str) or len(raw) > 512:
@@ -166,7 +182,8 @@ class RelayRegistry:
 
 
 async def _send(conn: ServerConnection, payload: dict[str, object]) -> None:
-    try:
-        await conn.send(json.dumps({"v": SIGNAL_VERSION, **payload}, separators=(",", ":")))
-    except ConnectionClosed:
-        pass
+    text = json.dumps({"v": SIGNAL_VERSION, **payload}, separators=(",", ":"))
+    # Best effort: a stalled leg must not keep the relay slot.
+    with contextlib.suppress(ConnectionClosed, TimeoutError):
+        async with asyncio.timeout(CLOSE_TIMEOUT_S):
+            await conn.send(text)

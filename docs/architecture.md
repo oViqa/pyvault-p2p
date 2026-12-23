@@ -26,8 +26,8 @@ flowchart LR
   REL <-->|wss: v2 frames| TR2
 ```
 
-`peer_transfer` and `file_manager` are planned for 24 Dec. The other modules exist and are
-tested; `handshake` and `crypto_engine` are not used by any CLI command yet.
+All these modules exist and are tested on one computer. `pyvault send` and `pyvault receive` use
+them.
 
 ## Trust boundaries
 
@@ -111,9 +111,9 @@ stateDiagram-v2
 
 ## Process-model notes
 
-* One asyncio event loop per process. Blocking disk I/O will run in `asyncio.to_thread`, one
+* One asyncio event loop per process. Blocking disk I/O runs in one worker thread, one
   operation at a time, never a task per chunk.
-* The transfer engine will take callbacks (progress, confirmation) and never import Typer,
+* The transfer engine takes callbacks (progress, confirmation) and never imports Typer,
   Rich or Qt.
 * `pyvault serve` hosts both handlers on one port, which is what lets a single tunnel expose
   them. Each handler has its own size limit: 4 KiB on /signal, 65 565 B on /relay.

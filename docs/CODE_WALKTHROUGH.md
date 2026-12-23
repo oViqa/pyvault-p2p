@@ -1,7 +1,8 @@
 # PyVaultP2P code walkthrough (for a Python beginner)
 
 Written 21 Dec 2026 against commit `f7bcec5`. Every line number below points at that version of
-the code. If a file changes, re-check the numbers.
+the code. If a file changes, re-check the numbers. (Updated 23 Dec 2026 for `send` / `receive`:
+line numbers and sections 1.3, 1.4 and 4.9 to 4.12.)
 
 This guide explains **what exists today**. It does not describe planned modules as if they
 existed. Section 1 says exactly what is done, what is partial and what is only planned.
@@ -39,7 +40,7 @@ Analogy: the rendezvous is a café's reception desk. Alice says "I'm waiting for
 ticket **739-412**, and tells Bob the number over the phone. Bob walks in and says "739-412".
 The desk introduces them and tears up the ticket so no one else can use it. After that, Alice
 and Bob either talk directly (direct TCP), or pass notes through a waiter (relay) who carries
-notes without reading them. Today the notes aren't sealed yet: that is the encryption work.
+notes without reading them. The notes are sealed: only Alice and Bob have the key.
 
 ---
 
@@ -71,37 +72,31 @@ manual run by the author also gave `PROBE OK path=direct`.
 
 - **The CLI's success paths** (`probe host` / `probe join` printing `PROBE OK`) and Ctrl+C are
   only checked by hand. Usage and error exit codes are tested in `tests/test_cli.py`.
-- **Two different networks** through the Cloudflare tunnel: never run (planned 22 Dec,
+- **Two different networks** through the Cloudflare tunnel: never run (planned 26 Dec,
   `docs/demo.md`).
 - **LAN direct mode** with `--bind`, `--advertise`, `--allow-direct-net`: never run on a real LAN.
-- **Windows**: nothing has been run on Windows yet.
+- **Windows**: the tests and transfers with WSL2 on the same PC pass (22–23 Dec); a separate
+  Windows PC was never tried.
 - **IPv6** direct candidates: the code accepts them, no test uses them.
 - `proxy_setting()` in `signaling_client.py` (proxy bypass for loopback): no test.
 
-### 1.3 Partially implemented
+### 1.3 Added after 21 Dec
 
-- **Message types for the encrypted phase** (`SAS_CONFIRM`, `METADATA`, `DATA_CHUNK`,
-  `TRANSFER_DONE`, `TRANSFER_RESULT`, `ABORT`) are defined in `protocol.py` with size limits,
-  but **nothing encrypts or decrypts them yet**.
-- **Exceptions and exit codes** for later phases exist in `exceptions.py`
-  (`AuthenticationError`, `DeclinedError`, `FileSafetyError`) but no code raises them yet.
-- **Constants** `HANDSHAKE_TIMEOUT_S`, `SAS_CONFIRM_TIMEOUT_S`, `MAX_RECORDS_PER_DIRECTION`,
-  `MAX_PAYLOAD_BYTES` in `config.py` are defined but unused.
-- Requirements FR1, FR2, FR4 (`docs/requirements.md`) are partial: pairing and paths work, file
-  handling does not exist.
+| File | Purpose | Explained here |
+|---|---|---|
+| `crypto_engine.py` | X25519 key exchange, HKDF key derivation, AES-256-GCM records | not yet |
+| `handshake.py` | commitment, nonce exchange, 6-digit SAS that both humans compare | not yet |
+| `file_manager.py` | read the file in 64 KiB chunks, SHA-256, safe `.part` writing | section 4.11 |
+| `peer_transfer.py` | the session: handshake → SAS → metadata → chunks → result | section 4.12 |
+| `pyvault send` / `pyvault receive` | the real commands | section 4.10 |
 
-### 1.4 Not usable from the CLI yet
+### 1.4 Not written yet
 
 | Planned file | Purpose | Planned date |
 |---|---|---|
-| `crypto_engine.py` | X25519 key exchange, HKDF key derivation, AES-256-GCM records | code and tests exist since 22 Dec, not explained here yet |
-| `handshake.py` | commitment, nonce exchange, 6-digit SAS that both humans compare | code and tests exist since 22 Dec, not explained here yet |
-| `file_manager.py` | read the file in 64 KiB chunks, SHA-256, safe `.part` writing | 24 Dec |
-| `peer_transfer.py` | the session: handshake → SAS → metadata → chunks → result | 24 Dec |
-| `pyvault send` / `pyvault receive` | the real commands | 24–25 Dec |
 | `history.py` | opt-in SQLite history (**no database schema exists yet**) | 27 Dec |
 | `gui.py` | optional PySide6 GUI (**no GUI exists**) | 28–29 Dec, if time |
-| `benchmarks/`, `docs/security_review.md`, French docs | measurement, review, defense | 24–29 Dec |
+| French docs | defense | 28–29 Dec |
 
 ### 1.5 Missing or not working well
 
@@ -113,7 +108,7 @@ Nothing is broken in the code that exists. Rough edges found while testing:
 - The README smoke test shows `123-456` as an example code, which is easy to copy literally.
   Use the code your own `probe host` prints.
 - Some skills refer to files that don't exist yet (`docs/test_results.md`,
-  `docs/soutenance_fr.md`, `tests/test_security.py`, `benchmarks/`).
+  `docs/soutenance_fr.md`, `tests/test_security.py`).
 
 ---
 
@@ -210,14 +205,16 @@ is the moment a function says "I'm waiting, go do something else and come back".
   `websockets` library gives a connection with `send()` and `recv()`.
 
 ### 2.12 Things not in the code yet
-Databases (SQLite), file operations on user files and cryptographic primitives arrive with
-`history.py`, `file_manager.py` and `crypto_engine.py`. I'll explain them when that code exists.
+Databases (SQLite) arrive with `history.py`.
 
 ---
 
 ## 3. How the files depend on each other
 
 ```
+cli.py ──► peer_transfer.py ──► handshake.py ──► crypto_engine.py
+  │              └──► file_manager.py (disk)
+  │
 cli.py ──► diagnostics.py ──► transport.py ──► signaling_client.py ──► signaling_server.py*
   │                │                │                                   (*only for parse_signal)
   │                │                └────► protocol.py ──► config.py, exceptions.py
@@ -262,12 +259,12 @@ MAX_BODY_SIZE = PROTECTED_HEADER_SIZE + CHUNK_SIZE + TAG_SIZE  # 65,561
   `65_536` is just `65536`; underscores make big numbers readable. `MAX_BODY_SIZE` is computed
   from the parts, so it can't drift if one part changes.
 
-  `ServerLimits` ([config.py:65-80](../src/pyvault/config.py#L65-L80)) is a frozen dataclass
+  `ServerLimits` ([config.py:68-83](../src/pyvault/config.py#L68-L83)) is a frozen dataclass
   with defaults. Real use: `ServerLimits()`. Tests: `ServerLimits(room_lifetime_s=0.2)` so a test
   of room expiry takes 0.2 s instead of 120 s. That's **dependency injection**: pass settings in
   instead of hard-coding them.
 
-  `resolve_server()` ([config.py:83-90](../src/pyvault/config.py#L83-L90)) decides the server
+  `resolve_server()` ([config.py:86-93](../src/pyvault/config.py#L86-L93)) decides the server
   URL: the `--server` option if given, else `$PYVAULT_SERVER`, else `ws://127.0.0.1:8765`.
 - **Interactions:** imported by almost every module.
 - **Concepts:** constants (UPPER_CASE by convention), `@dataclass(frozen=True)`, default values,
@@ -306,10 +303,11 @@ PyVaultError (70)
 ├── ConnectivityError (4)
 │   └── SignalingError (4)
 ├── ProtocolError (5)
-├── AuthenticationError (5)   ← not used yet
-├── DeclinedError (3)         ← not used yet
+├── AuthenticationError (5)
+├── DeclinedError (3)
 ├── IntegrityError (6)
-└── FileSafetyError (7)       ← not used yet
+├── FileSafetyError (7)
+└── DeliveryUnconfirmedError (8)
 ```
 - **Concepts:** inheritance, class attributes, `IntEnum`.
 
@@ -355,9 +353,9 @@ async def read_frame(reader, timeout=FRAME_READ_TIMEOUT_S) -> bytes:
                 raise ProtocolError("frame size inconsistent with type")
             rest = await reader.readexactly(length - 1)   # 8. only now read the body
     except asyncio.IncompleteReadError as exc:            # peer hung up mid-frame
-        raise ProtocolError(...) from exc
+        raise ConnectionLostError(...) from exc
     except TimeoutError as exc:                           # peer too slow / silent
-        raise ProtocolError("frame read timed out") from exc
+        raise ConnectionLostError("frame read timed out") from exc
     return first + rest
 ```
   Why this order matters: imagine an attacker sends a length of 4 000 000 000. A naive reader
@@ -505,19 +503,24 @@ async with SignalingClient(server, access) as sig:   # __aenter__: open the WebS
   AES-GCM records. It stores nothing on disk.
 - **How:**
 
-  **Tokens** ([69-81](../src/pyvault/relay.py#L69-L81)): at pairing time the rendezvous calls
+  **Tokens** ([82-94](../src/pyvault/relay.py#L82-L94)): at pairing time the rendezvous calls
   `issue_pair()`, which creates a session and two random tokens (one for each peer). Each token
   is **single use** and valid for 60 s. At most 8 sessions at once (2 in `--public-demo`).
 
-  **A leg connecting**, `handle` ([92-124](../src/pyvault/relay.py#L92-L124)):
+  **A leg connecting**, `handle` ([105-140](../src/pyvault/relay.py#L105-L140)):
   1. Wait ≤ 10 s for the first message: `{"v":1,"type":"relay_auth","token":"..."}`.
-  2. `_admit` ([126-145](../src/pyvault/relay.py#L126-L145)) checks the token and **removes it**
+  2. `_admit` ([142-161](../src/pyvault/relay.py#L142-L161)) checks the token and **removes it**
      (`self._tokens.pop(...)`), so it can't be reused.
   3. Wait until the other leg also arrives (or the token lifetime runs out → `peer_absent`).
   4. Send `relay_ready`, then pump frames.
-  5. `finally:` whatever happened, close both legs and delete the session.
+  5. `finally:` whatever happened, close both legs and delete the session. `close_ws` waits at
+     most 5 s, so a peer that stopped reading can't keep the slot.
 
-  **Pumping**, `_pump` ([147-165](../src/pyvault/relay.py#L147-L165)), line by line:
+  `conn.ping_timeout = None`: the library normally closes a connection when a "pong" is late.
+  Behind a slow receiver the pong waits in the same queue as the data, so this used to cut
+  healthy transfers after about 40 s.
+
+  **Pumping**, `_pump` ([163-181](../src/pyvault/relay.py#L163-L181)), line by line:
 ```python
 while not sess.done.is_set():
     idle_left = idle_timeout - (now - sess.last_activity)
@@ -551,30 +554,30 @@ while not sess.done.is_set():
   frames, whichever road.
 - **How:**
 
-  `Transport(Protocol)` ([44-49](../src/pyvault/transport.py#L44-L49)) is a typing
+  `Transport(Protocol)` ([45-50](../src/pyvault/transport.py#L45-L50)) is a typing
   **Protocol**: a description of "anything that has these methods". mypy checks that both
   classes fit it. (This is "duck typing" made checkable: if it quacks like a transport…)
 
-  `TcpTransport.send_frame` ([59-68](../src/pyvault/transport.py#L59-L68)) writes
+  `TcpTransport.send_frame` ([60-69](../src/pyvault/transport.py#L60-L69)) writes
   `encode_frame(body)` then `await writer.drain()`, which waits until the OS has room again
   (backpressure). An `asyncio.Lock` makes sure two tasks never interleave half-frames.
 
-  `RelayTransport.open` ([94-122](../src/pyvault/transport.py#L94-L122)) connects to `/relay`,
+  `RelayTransport.open` ([95-124](../src/pyvault/transport.py#L95-L124)) connects to `/relay`,
   sends `relay_auth`, and waits for `relay_ready`. Any failure becomes a `ConnectivityError`.
   Then each frame is one WebSocket binary message.
 
-  **Candidate policy**, `allowed_candidates` ([160-181](../src/pyvault/transport.py#L160-L181)):
+  **Candidate policy**, `allowed_candidates` ([162-183](../src/pyvault/transport.py#L162-L183)):
   the joiner only tries addresses **inside networks you explicitly allowed** (default: loopback
   only, `127.0.0.0/8` and `::1`). On a LAN you pass `--allow-direct-net 192.168.1.0/24`. This
   stops a malicious host from making you connect to, say, your router's admin page.
 
-  **Listener**, `open_listener` ([202-220](../src/pyvault/transport.py#L202-L220)): the host
+  **Listener**, `open_listener` ([207-225](../src/pyvault/transport.py#L207-L225)): the host
   opens a TCP server on port `0` (the OS picks a free port), accepts **exactly one** connection,
   and closes any extra ones.
 
   **Choosing the road.** The **joiner decides**, the host follows:
 
-  `receiver_establish` ([257-285](../src/pyvault/transport.py#L257-L285)), simplified:
+  `receiver_establish` ([263-295](../src/pyvault/transport.py#L263-L295)), simplified:
 ```python
 if mode in ("auto", "direct") and host offers direct:
     for host, port in allowed_candidates(...):       # ≤ 5 s in total
@@ -586,7 +589,7 @@ if mode in ("auto", "direct") and host offers direct:
 await sig.send_path("relay")                          # auto: fall back to the relay
 return await RelayTransport.open(server, token)
 ```
-  `sender_establish` ([227-254](../src/pyvault/transport.py#L227-L254)) waits for that `path`
+  `sender_establish` ([232-260](../src/pyvault/transport.py#L232-L260)) waits for that `path`
   message, then either takes the accepted TCP connection or opens its own relay leg. Its
   `finally:` always closes the unused listener.
 
@@ -606,21 +609,22 @@ return await RelayTransport.open(server, token)
   exists. It is **not encrypted** and **not a file transfer**. Never use real data with it.
 - **How:**
 
-  `_synthetic(i, size)` ([43-44](../src/pyvault/diagnostics.py#L43-L44)) makes a fake DATA_CHUNK:
+  `_synthetic(i, size)` ([34-35](../src/pyvault/diagnostics.py#L34-L35)) makes a fake DATA_CHUNK:
   a real header, `os.urandom(size)` random bytes, and 16 zero bytes where a tag would go. It
   looks like a real frame so the relay's checks apply.
 
-  `probe_host` ([47-97](../src/pyvault/diagnostics.py#L47-L97)): open a listener (if direct is
-  allowed) → `register` → print the code → `wait_paired` → `sender_establish` → for each frame:
+  `probe_host` ([38-68](../src/pyvault/diagnostics.py#L38-L68)): call
+  `transport.host_session` (open a listener if direct is allowed → `register` → print the code →
+  `wait_paired` → `sender_establish`), then for each frame:
   send, receive the echo, check it's identical, hash it. The first round trip is timed (that's
   `first_rtt_ms`).
 
-  `probe_join` ([100-127](../src/pyvault/diagnostics.py#L100-L127)): `join` → `receiver_establish`
-  → receive each frame, hash it, send it back.
+  `probe_join` ([71-92](../src/pyvault/diagnostics.py#L71-L92)): `transport.join_session`
+  (`join` → `receiver_establish`) → receive each frame, hash it, send it back.
 
   Both print `sha256=<first 16 hex chars>`. If they match, the same bytes went both ways.
 - **Concepts:** `hashlib.sha256()` with `.update()` (incremental hashing, the same technique
-  `file_manager.py` will use on big files), `time.perf_counter()` (a precise clock that never jumps
+  `file_manager.py` uses on big files), `time.perf_counter()` (a precise clock that never jumps
   backwards), callbacks (`report`, `on_room` are functions passed in, so this module doesn't
   depend on the CLI).
 
@@ -628,13 +632,13 @@ return await RelayTransport.open(server, token)
 
 ### 4.10 `cli.py`: the front door
 
-- **What:** turns `pyvault serve` / `pyvault probe host` / `pyvault probe join CODE` into calls to
-  the modules above. Built with **Typer**.
+- **What:** turns `pyvault serve`, `send`, `receive`, `probe host` and `probe join` into calls to
+  the engine modules. Built with **Typer**.
 - **Why:** a thin layer. All logic lives in the engine modules, so a GUI can reuse them later.
 - **How:**
 
   Typer reads the **function signature** to build the command line
-  ([94-106](../src/pyvault/cli.py#L94-L106)):
+  ([99-111](../src/pyvault/cli.py#L99-L111)):
 ```python
 @app.command()                       # decorator: "this function is a command"
 def serve(
@@ -647,7 +651,7 @@ def serve(
   `probe_app` is a sub-group, which is why the command is `pyvault probe host`, not
   `pyvault host` (which fails with "No such command 'host'").
 
-  `_run(coro)` ([52-60](../src/pyvault/cli.py#L52-L60)) starts asyncio and converts errors:
+  `_run(coro)` ([57-65](../src/pyvault/cli.py#L57-L65)) starts asyncio and converts errors:
 ```python
 try:
     asyncio.run(coro)
@@ -659,11 +663,11 @@ except KeyboardInterrupt:                                  # Ctrl+C
     raise typer.Exit(130) from None
 ```
 
-  `_access_secret` ([63-68](../src/pyvault/cli.py#L63-L68)) takes the demo secret from a hidden
+  `_access_secret` ([68-73](../src/pyvault/cli.py#L68-L73)) takes the demo secret from a hidden
   prompt (`getpass`) or `$PYVAULT_DEMO_SECRET`, **never from a command argument**, because
   arguments end up in shell history and in process lists other users can see.
 
-  `serve --public-demo` ([112-121](../src/pyvault/cli.py#L112-L121)) refuses to bind anything but
+  `serve --public-demo` ([117-126](../src/pyvault/cli.py#L117-L126)) refuses to bind anything but
   loopback (the tunnel is the only way in), requires a secret ≥ 20 characters, and lowers the
   relay cap to 64 MiB and 2 sessions.
 
@@ -671,6 +675,54 @@ except KeyboardInterrupt:                                  # Ctrl+C
   loaded only when that command runs, so `pyvault --help` stays fast.
 - **Concepts:** decorators, `Annotated[...]`, nested functions (`async def go()` inside a
   command), keyword defaults, `getpass`.
+
+  `_ask_safety_code` ([237-267](../src/pyvault/cli.py#L237-L267)) shows the six digits and waits
+  for `y`. It reads the keyboard in a **daemon thread**, so if Bob refuses, Alice's program can end
+  even though her question is still open. Keys typed before the code appeared are thrown away, and
+  `_require_terminal` refuses a piped answer (`echo y | pyvault send ...`), because that would skip
+  the human check.
+
+---
+
+### 4.11 `file_manager.py`: the disk
+
+- **What:** `SourceFile` reads the file to send; `PartFile` writes the received file.
+- **Why:** the receiver must not trust the sender's file name, size or contents.
+- **How:**
+
+  `check_name` ([41-51](../src/pyvault/file_manager.py#L41-L51)) accepts only a plain name: no `/`, `\`,
+  `..`, control characters, or names like `NUL` that are special on Windows.
+
+  `SourceFile.read_chunk` ([65-107](../src/pyvault/file_manager.py#L65-L107) for the class) returns at most
+  64 KiB, updates the SHA-256, and fails if the file changed while it was being sent.
+
+  `PartFile` ([129-187](../src/pyvault/file_manager.py#L129-L187)) writes to a hidden `.pyvault-<random>.part`.
+  `publish` gives it the final name. If `demo.pdf` exists, the new one becomes `demo (1).pdf`:
+  nothing is overwritten. `discard` deletes the `.part` after any failure.
+- **Concepts:** `pathlib.Path`, incremental hashing, atomic operations, file permissions.
+
+---
+
+### 4.12 `peer_transfer.py`: one whole transfer
+
+- **What:** `send_file` and `receive_file` run the complete session on a connection that exists.
+- **How:**
+
+  `send_file` ([162-183](../src/pyvault/peer_transfer.py#L162-L183)): handshake → safety code → name and
+  size → chunks → SHA-256 → wait for the answer. It listens for that answer during the whole
+  transfer, so a full disk at the receiver stops the sender at once.
+
+  `receive_file` ([244-271](../src/pyvault/peer_transfer.py#L244-L271)) and `_save`
+  ([274-310](../src/pyvault/peer_transfer.py#L274-L310)): check the name and free space, write each chunk,
+  compare size and SHA-256, publish, and only then answer `OK`.
+
+  `_decode` ([95-114](../src/pyvault/peer_transfer.py#L95-L114)) is a strict JSON reader: exactly the expected
+  keys and types, or the session ends.
+
+  If everything was sent but no answer arrives, the sender says **"not confirmed"** (exit code 8)
+  instead of guessing.
+- **Concepts:** `run_in_executor` with one worker thread (disk work must not block the event loop), `asyncio.shield`,
+  `try/finally` for cleanup.
 
 ---
 

@@ -7,6 +7,7 @@ import errno
 import hashlib
 import json
 import os
+import threading
 from pathlib import Path
 
 import pytest
@@ -70,6 +71,22 @@ async def test_edge_sizes(tmp_path: Path, out: Path, size: int) -> None:
     assert [p.name for p in out.iterdir()] == ["demo.bin"]
     assert seen[-1] == (size, size)
     assert a.closed and b.closed
+
+
+async def test_disk_work_uses_one_thread(tmp_path: Path, out: Path, monkeypatch) -> None:
+    """The default thread pool grew to 20 threads and pushed memory over the 50 MB limit."""
+    names = set()
+    real_write = PartFile.write
+
+    def write(self: PartFile, data: bytes) -> None:
+        names.add(threading.current_thread().name)
+        real_write(self, data)
+
+    monkeypatch.setattr(PartFile, "write", write)
+    source, _ = make_source(tmp_path, 5 * 2**20)
+    a, b = pipe()
+    await both(send_file(a, source, yes), receive_file(b, out, yes))
+    assert names == {"pyvault-disk_0"}
 
 
 async def test_record_order_matches_the_spec_example(tmp_path: Path, out: Path) -> None:

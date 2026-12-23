@@ -54,6 +54,9 @@ DIRECT_CONNECT_TIMEOUT_S = 5.0
 FRAME_READ_TIMEOUT_S = 60.0
 FRAME_SEND_TIMEOUT_S = 60.0  # a peer that stops reading must not block the sender forever
 CLOSE_TIMEOUT_S = 5.0
+# The last chunks may still be buffered on a slow path when the sender starts to wait, so this
+# must be longer than the relay's idle timeout.
+RESULT_TIMEOUT_S = RELAY_IDLE_TIMEOUT_S + 60.0
 PAIRING_WAIT_S = ROOM_UNPAIRED_LIFETIME_S
 
 # ---------------------------------------------------------------- endpoints

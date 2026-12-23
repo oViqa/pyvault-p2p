@@ -43,6 +43,13 @@ class ProtocolError(PyVaultError):
     exit_code = ExitCode.AUTHENTICATION
 
 
+class ConnectionLostError(ProtocolError):
+    """The established connection ended or stalled. The session is over, like any other
+    ProtocolError. It is deliberately not a ConnectivityError: it must never cause a fallback."""
+
+    exit_code = ExitCode.CONNECTIVITY
+
+
 class PeerAbortedError(ProtocolError):
     """The peer sent an authenticated ABORT."""
 

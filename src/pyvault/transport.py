@@ -32,8 +32,9 @@ from .config import (
     RELAY_PATH,
     SIGNAL_VERSION,
 )
-from .exceptions import ConnectivityError, ProtocolError, UsageError
+from .exceptions import ConnectionLostError, ConnectivityError, ProtocolError, UsageError
 from .protocol import decode_frame, encode_frame, read_frame
+from .relay import close_ws
 from .signaling_client import PairInfo, SignalingClient, proxy_setting, ws_url
 
 Mode = Literal["auto", "direct", "relay"]
@@ -63,15 +64,15 @@ class TcpTransport:
                     self.writer.write(encode_frame(body))
                     await self.writer.drain()  # backpressure from a slow reader
             except TimeoutError as exc:
-                raise ProtocolError("frame send timed out") from exc
+                raise ConnectionLostError("frame send timed out") from exc
             except (ConnectionError, OSError) as exc:
-                raise ProtocolError("connection lost while sending") from exc
+                raise ConnectionLostError("connection lost while sending") from exc
 
     async def receive_frame(self, timeout: float = FRAME_READ_TIMEOUT_S) -> bytes:
         try:
             return await read_frame(self.reader, timeout)
         except (ConnectionError, OSError) as exc:
-            raise ProtocolError("connection lost while receiving") from exc
+            raise ConnectionLostError("connection lost while receiving") from exc
 
     async def close(self) -> None:
         self.writer.close()
@@ -101,6 +102,7 @@ class RelayTransport:
                 max_size=MAX_FRAME_SIZE,
                 max_queue=RELAY_MAX_QUEUE,
                 open_timeout=10,
+                ping_timeout=None,  # a pong can wait behind data; every frame has a deadline
                 proxy=proxy_setting(url),
             )
         except (OSError, InvalidHandshake, InvalidURI, TimeoutError) as exc:
@@ -114,10 +116,10 @@ class RelayTransport:
                 code = msg.get("code") if isinstance(msg, dict) else None
                 raise ConnectivityError(f"relay refused: {str(code)[:40]}")
         except (ConnectionClosed, TimeoutError, ValueError) as exc:
-            await ws.close()
+            await close_ws(ws)
             raise ConnectivityError("relay did not pair both peers") from exc
         except ConnectivityError:
-            await ws.close()
+            await close_ws(ws)
             raise
         return cls(ws)
 
@@ -127,24 +129,24 @@ class RelayTransport:
                 async with asyncio.timeout(FRAME_SEND_TIMEOUT_S):
                     await self.ws.send(encode_frame(body))  # one full frame per binary message
             except TimeoutError as exc:
-                raise ProtocolError("frame send timed out") from exc
+                raise ConnectionLostError("frame send timed out") from exc
             except ConnectionClosed as exc:
-                raise ProtocolError("relay connection lost while sending") from exc
+                raise ConnectionLostError("relay connection lost while sending") from exc
 
     async def receive_frame(self, timeout: float = FRAME_READ_TIMEOUT_S) -> bytes:
         try:
             async with asyncio.timeout(timeout):
                 msg = await self.ws.recv()
         except TimeoutError as exc:
-            raise ProtocolError("frame read timed out") from exc
+            raise ConnectionLostError("frame read timed out") from exc
         except ConnectionClosed as exc:
-            raise ProtocolError("relay connection closed") from exc
+            raise ConnectionLostError("relay connection closed") from exc
         if isinstance(msg, str):
             raise ProtocolError("unexpected text message on relay")
         return decode_frame(msg)
 
     async def close(self) -> None:
-        await self.ws.close()
+        await close_ws(self.ws)
 
 
 # ---------------------------------------------------------------- candidate policy

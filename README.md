@@ -4,9 +4,9 @@
 relay that stores nothing.** Written in Python with `asyncio`, `websockets` and `cryptography`.
 
 > **Academic prototype, not production software.**
-> Status (22 Dec 2026): pairing, the relay, both transports and a connectivity probe work and
-> are tested (142 tests). The encrypted handshake exists as a tested library, but **file transfer
-> (`send` / `receive`) is not implemented yet, so no command encrypts anything today.** See [What works today](#what-works-today).
+> Status (23 Dec 2026): encrypted file transfer with `pyvault send` and `pyvault receive` works on
+> one computer, including between Windows and WSL2 (262 tests). **It has not been tried between two
+> networks yet.** See [What works today](#what-works-today).
 
 ---
 
@@ -29,8 +29,7 @@ relay that stores nothing.** Written in Python with `asyncio`, `websockets` and 
 2. The sender tells the receiver the code (aloud, by message…).
 3. The receiver joins with the code. The room is consumed and can never be reused.
 4. The receiver tries a direct TCP connection; if that fails, both connect to the relay.
-5. *(Library ready, no command yet)* Both sides run an X25519 handshake and compare a 6-digit
-   safety code (SAS), then *(planned)*
+5. Both sides run an X25519 handshake, and both people compare a 6-digit safety code (SAS). Then
    the file travels in AES-256-GCM encrypted 64 KiB chunks and is verified with SHA-256.
 
 The service never sees keys, file names, sizes or contents. The relay only forwards frames.
@@ -45,10 +44,11 @@ The service never sees keys, file names, sizes or contents. The relay only forwa
 | Direct TCP and relay transports, auto fallback before any handshake | ✅ implemented and tested |
 | Demo access secret for a public tunnel | ✅ implemented and tested |
 | Connectivity probe (`pyvault probe`): synthetic, **unencrypted** data | ✅ works on one machine |
-| Windows 11 (test suite, and probes with WSL2 on the same PC) | ✅ verified 22 Dec |
+| Windows 11 (test suite, and transfers with WSL2 on the same PC) | ✅ verified 22–23 Dec |
 | Two computers on different networks | ⏳ not verified yet |
-| Handshake, SAS, encryption (`crypto_engine.py`, `handshake.py`) | 🧪 implemented and tested; not in the CLI yet |
-| File transfer, `send` / `receive` | 🔜 planned |
+| Handshake, SAS, encryption (`crypto_engine.py`, `handshake.py`) | ✅ implemented and tested |
+| File transfer, `send` / `receive`: no overwriting, saved only after SHA-256 check | ✅ works on one machine |
+| Memory below 50 MB per peer (50 and 500 MiB files, Linux) | ✅ measured 23 Dec |
 | Opt-in SQLite history, optional GUI | 🔜 planned |
 
 ## Install
@@ -62,7 +62,22 @@ uv sync --locked
 uv run pyvault --version        # pyvault 0.1.0
 ```
 
-## Try it on one machine
+## Send a file (one machine)
+
+Use three terminals, all in this folder:
+
+```bash
+uv run pyvault serve                    # terminal 1: the service
+uv run pyvault send myfile.pdf          # terminal 2: prints a room code
+uv run pyvault receive XXX-XXX          # terminal 3: use the code from terminal 2
+```
+
+Both terminals show a **safety code**. Compare all six digits, then type `y` on both sides. The
+file is saved in `received/` (change it with `--out`). An existing file is never overwritten.
+
+Both commands need a real terminal. A piped answer is refused, because it would skip the check.
+
+## Test the connection only
 
 The probe proves that two peers can pair and exchange data. It sends random filler, **not
 encrypted and not a file**.
@@ -120,6 +135,10 @@ command argument. A wrong secret is refused with `rendezvous refused: access_den
 
 ```
 pyvault serve [--host 127.0.0.1] [--port 8765] [--public-demo]
+pyvault send FILE [--server URL] [--transport auto|direct|relay] [--access-prompt]
+                  [--bind IP] [--advertise IP]
+pyvault receive CODE [--out FOLDER] [--server URL] [--transport auto|direct|relay]
+                     [--access-prompt] [--allow-direct-net CIDR]...
 pyvault probe host [--server URL] [--transport auto|direct|relay] [--access-prompt]
                    [--bind IP] [--advertise IP] [--frames N] [--size BYTES]
 pyvault probe join CODE [--server URL] [--transport auto|direct|relay] [--access-prompt]
@@ -127,6 +146,10 @@ pyvault probe join CODE [--server URL] [--transport auto|direct|relay] [--access
 ```
 
 Server URL precedence: `--server`, then `PYVAULT_SERVER`, then `ws://127.0.0.1:8765`.
+
+Exit codes: 0 success, 2 usage, 3 safety code refused, 4 connection failed or lost, 5 protocol or
+authentication error or stopped by the other side, 6 damaged file, 7 file or disk, 8 sent but not confirmed, 130 Ctrl+C (on Windows, Ctrl+C at the
+safety code question counts as "no": 3).
 
 ### Common mistakes
 
@@ -161,10 +184,13 @@ src/pyvault/
   crypto_engine.py     X25519, commitment, SAS, key derivation, AES-GCM records
   handshake.py         key exchange, SAS confirmation, secure session
   relay.py             /relay token-gated frame forwarder
+  file_manager.py      chunked reading, safe names, .part files, publishing
+  peer_transfer.py     one whole encrypted transfer
   transport.py         direct TCP and relay transports, path selection
   diagnostics.py       connectivity probe (unencrypted)
   cli.py               the `pyvault` command
-tests/                 protocol, signaling, relay, transport, crypto, handshake and CLI tests
+tests/                 unit tests, whole transfers, and the real commands on pseudo-terminals
+benchmarks/            peak memory and speed of real processes
 docs/                  design, protocol, threat model, decisions, guides
 ```
 
