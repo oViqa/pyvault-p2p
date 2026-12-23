@@ -3,20 +3,38 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
+import ipaddress
 import json
+import socket
+import ssl
+from pathlib import Path
 
 import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 from websockets.asyncio.client import connect
+from websockets.asyncio.server import serve
+from websockets.exceptions import InvalidStatus
 
+from pyvault import relay as relay_module
+from pyvault import signaling_server as server_module
 from pyvault.config import ServerLimits
-from pyvault.exceptions import SignalingError, UsageError
-from pyvault.signaling_client import SignalingClient, proxy_setting
+from pyvault.exceptions import ConnectivityError, SignalingError, UsageError
+from pyvault.signaling_client import PairInfo, SignalingClient, proxy_setting
 from pyvault.signaling_server import (
+    MAX_WRITE_BUFFER,
     RateLimiter,
+    check_candidates,
     format_room_code,
     new_room_code,
     normalize_room_code,
+    rate_key,
+    start_server,
 )
+from pyvault.transport import RelayTransport
 
 
 def test_room_code_format() -> None:
@@ -207,3 +225,230 @@ async def test_connection_cap_covers_unauthenticated_clients(make_server) -> Non
     await asyncio.sleep(0.05)
     async with SignalingClient(srv.url) as s:  # slots are released
         assert len(await s.register(["relay"], [])) == 6
+
+
+# ---------------------------------------------------------------- clients that do not read
+
+
+async def _raw_websocket(port: int, path: str) -> socket.socket:
+    """A WebSocket opened by hand, so that nothing reads what the server answers."""
+    loop = asyncio.get_running_loop()
+    raw = socket.socket()
+    raw.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    raw.setblocking(False)
+    await loop.sock_connect(raw, ("127.0.0.1", port))
+    request = (
+        f"GET {path} HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+        "Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+    )
+    await loop.sock_sendall(raw, request.encode())
+    assert b" 101 " in await loop.sock_recv(raw, 4096)
+    return raw
+
+
+def _ping(size: int) -> bytes:
+    return bytes([0x89, 0x80 | size]) + bytes(4 + size)
+
+
+@pytest.mark.parametrize("path", ["/signal", "/relay"])
+@pytest.mark.parametrize("size", [0, 125])
+async def test_ping_flood_cannot_grow_the_write_buffer(path: str, size: int) -> None:
+    server, _, _ = await start_server("127.0.0.1", 0)
+    loop = asyncio.get_running_loop()
+    raw = await _raw_websocket(server.sockets[0].getsockname()[1], path)
+    try:
+        (conn,) = server.connections
+        conn.transport.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1)
+        blob, largest = _ping(size) * (65_536 // (6 + size)), 0
+        async with asyncio.timeout(8):
+            with pytest.raises(OSError):  # the server cuts the connection
+                while True:
+                    await loop.sock_sendall(raw, blob)
+                    await asyncio.sleep(0)
+                    largest = max(largest, conn.transport.get_write_buffer_size())
+        assert largest <= MAX_WRITE_BUFFER
+    finally:
+        raw.close()
+        server.close()
+        await server.wait_closed()
+
+
+async def test_stalled_client_below_the_buffer_limit_is_dropped(monkeypatch) -> None:
+    """Its error message cannot be sent, and waiting for that must have a deadline."""
+    monkeypatch.setattr(server_module, "FIRST_MESSAGE_TIMEOUT_S", 0.5)
+    monkeypatch.setattr(relay_module, "CLOSE_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(server_module, "CLOSE_TIMEOUT_S", 0.2, raising=False)
+    server, _, _ = await start_server("127.0.0.1", 0)
+    raw = await _raw_websocket(server.sockets[0].getsockname()[1], "/signal")
+    try:
+        (conn,) = server.connections
+        conn.transport.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1)
+        while not conn.paused:
+            await asyncio.get_running_loop().sock_sendall(raw, _ping(125) * 20)
+            await asyncio.sleep(0)
+        assert conn.transport.get_write_buffer_size() < MAX_WRITE_BUFFER
+        async with asyncio.timeout(3):
+            await conn.wait_closed()
+    finally:
+        raw.close()
+        server.close()
+        await server.wait_closed()
+
+
+# ---------------------------------------------------------------- relay slots of dead pairings
+
+
+@pytest.mark.parametrize("chosen", [None, "relay"])
+async def test_relay_slot_is_released_when_the_pair_leaves(live, chosen: str | None) -> None:
+    async with SignalingClient(live.url) as s, SignalingClient(live.url) as r:
+        await r.join(await s.register(["relay"], []), ["relay"])
+        await s.wait_paired()
+        assert live.relay.active_sessions == 1
+        if chosen:
+            await r.send_path(chosen)
+            await s.wait_path(2)
+    for _ in range(100):
+        if not live.relay.active_sessions:
+            break
+        await asyncio.sleep(0.01)
+    assert live.relay.active_sessions == live.relay.outstanding_tokens == 0
+
+
+# ---------------------------------------------------------------- admission
+
+
+async def test_join_rate_limit(make_server) -> None:
+    srv = await make_server(ServerLimits(max_join_per_window=2))
+    for expected in ("room_unavailable", "room_unavailable", "rate_limited"):
+        async with SignalingClient(srv.url) as r:
+            with pytest.raises(SignalingError, match=expected):
+                await r.join("000000", ["relay"])
+
+
+async def test_wrong_secrets_are_counted_apart_from_honest_clients(make_server) -> None:
+    limits = ServerLimits(max_access_failures_per_window=2, max_register_per_window=1)
+    srv = await make_server(limits, secret="correct horse battery staple")
+    for expected in ("access_denied", "access_denied", "rate_limited", "rate_limited"):
+        async with SignalingClient(srv.url, access="wrong") as s:
+            with pytest.raises(SignalingError, match=expected):
+                await s.register(["relay"], [])
+    # Same address (as behind a tunnel): the failures of others cost an honest client nothing.
+    async with SignalingClient(srv.url, access="correct horse battery staple") as s:
+        assert len(await s.register(["relay"], [])) == 6
+
+
+def test_rate_key_groups_ipv6_by_64() -> None:
+    assert rate_key("2001:db8:1:2::1") == rate_key("2001:db8:1:2:ffff::9")
+    assert rate_key("2001:db8:1:2::1") != rate_key("2001:db8:1:3::1")
+    assert rate_key("::1") != rate_key("0.0.0.1")
+    assert rate_key("::ffff:192.0.2.1") == rate_key("192.0.2.1") == "192.0.2.1"
+    assert rate_key("192.0.2.1") != rate_key("192.0.2.2")
+    assert rate_key("fe80::1%eth0") == rate_key("fe80::2")
+    assert rate_key("?") == "?"
+
+
+@pytest.mark.parametrize("path", ["/signal", "/relay"])
+async def test_browser_origin_is_refused(live, path: str) -> None:
+    with pytest.raises(InvalidStatus) as caught:
+        async with connect(live.url + path, origin="https://evil.example"):
+            pass
+    assert caught.value.response.status_code == 403
+
+
+def test_ipv6_loopback_candidate_is_valid() -> None:
+    cand = [{"host": "::1", "port": 5000}]
+    assert check_candidates(cand) == cand
+
+
+# ---------------------------------------------------------------- untrusted server
+
+
+async def _against(reply: str, action):
+    """Run ``action(client)`` against a hostile server that answers everything with ``reply``."""
+
+    async def hostile(ws) -> None:
+        async for _ in ws:
+            await ws.send(reply)
+
+    async with serve(hostile, "127.0.0.1", 0, compression=None) as server:
+        port = server.sockets[0].getsockname()[1]
+        async with SignalingClient(f"ws://127.0.0.1:{port}") as sig:
+            return await action(sig)
+
+
+@pytest.mark.parametrize(
+    "code", ["\x1b[2J", "a\x07", "busy\n", "a\u202eb", "x" * 41, "", "CAPS", 7, None, {"a": 1}]
+)
+async def test_untrusted_error_code_is_not_shown(code: object) -> None:
+    reply = json.dumps({"v": 1, "type": "error", "code": code})
+    with pytest.raises(SignalingError) as caught:
+        await _against(reply, lambda sig: sig.register(["relay"], []))
+    assert str(caught.value) == "rendezvous refused: unknown"
+
+
+@pytest.mark.parametrize(
+    "room", ["\x1b[31m1", "12345\n", "12345", "７３９４１２", "abcdef", 123456]
+)
+async def test_untrusted_room_code_is_refused(room: object) -> None:
+    reply = json.dumps({"v": 1, "type": "registered", "room": room, "expires_in": 1})
+    with pytest.raises(SignalingError, match="unexpected rendezvous reply"):
+        await _against(reply, lambda sig: sig.register(["relay"], []))
+
+
+@pytest.mark.parametrize("candidates", ["[1]", "[null]", '["x"]', "[[]]", "{}"])
+async def test_malformed_candidates_are_a_clean_error(candidates: str) -> None:
+    reply = (
+        '{"v":1,"type":"paired","peer_caps":["direct"],"relay_token":null,"candidates":'
+        + candidates
+        + "}"
+    )
+    with pytest.raises(SignalingError, match="malformed pairing message"):
+        await _against(reply, lambda sig: sig.join("123456", ["direct"]))
+
+
+def test_repr_does_not_show_the_relay_token() -> None:
+    assert "s3cret" not in repr(PairInfo(["relay"], "s3cret", []))
+
+
+async def test_untrusted_certificate_is_refused(tmp_path: Path) -> None:
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
+    now = datetime.datetime.now(datetime.UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(1)
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(
+            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), False
+        )
+        .sign(key, hashes.SHA256())
+    )
+    pem = tmp_path / "self-signed.pem"
+    pem.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        + cert.public_bytes(serialization.Encoding.PEM)
+    )
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(pem)
+    reached = False
+
+    async def handler(ws) -> None:
+        nonlocal reached
+        reached = True
+
+    async with serve(handler, "127.0.0.1", 0, ssl=tls) as server:
+        url = f"wss://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        with pytest.raises(SignalingError, match="SSLCertVerificationError"):
+            async with SignalingClient(url):
+                pass
+        with pytest.raises(ConnectivityError, match="SSLCertVerificationError"):
+            await RelayTransport.open(url, "token")
+    assert not reached

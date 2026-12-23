@@ -1,11 +1,17 @@
 """Live relay (/relay): joins exactly two authorized WebSocket legs and forwards frames.
 
 What the relay can see: public handshake values, frame lengths and types, record counters,
-timing, byte volume and client addresses. What it cannot see: private keys, derived keys,
-the SAS, file names, metadata or contents (all inside AES-GCM records). It stores nothing.
+timing, byte volume and client addresses. What it cannot see: private keys, derived keys, file
+names, metadata or contents (all inside AES-GCM records). It stores nothing.
+
+The relay can compute the SAS: all its inputs are in the handshake that it forwards in clear.
+The SAS is not a secret. It protects the users because of the commitment order (an attacker must
+choose its values before it can know the result) and because they compare it over an authentic
+channel. It is still never logged.
 
 Admission: the first message on a leg must be a text ``relay_auth`` carrying a single-use,
-short-lived random token that the rendezvous delivered over the protected signaling channel.
+short-lived random token that the rendezvous delivered over the signaling channel. That channel
+hides the token from the network only with ``wss://``; ``ws://`` is meant for loopback.
 The relay never opens outbound connections, so a client cannot make it reach an arbitrary host.
 """
 
@@ -31,6 +37,14 @@ from .protocol import decode_frame
 log = logging.getLogger("pyvault.relay")
 AUTH_TIMEOUT_S = 10.0
 Clock = Callable[[], float]
+
+
+class SessionLimit(Exception):
+    """The session reached a limit. The code is sent to both clients."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 async def close_ws(ws: Connection) -> None:
@@ -73,10 +87,15 @@ class RelayRegistry:
                 del self._sessions[sid]
 
     def revoke(self, tokens: tuple[str, str]) -> None:
-        """Withdraw unused tokens (e.g. the peers chose direct). Active legs are untouched."""
+        """Withdraw a pair that nobody uses: the peers chose direct, or they are gone.
+
+        Once a leg is connected this does nothing, so its peer can still join. The token
+        lifetime then bounds the wait.
+        """
         for tok in tokens:
-            entry = self._tokens.pop(tok, None)
+            entry = self._tokens.get(tok)
             if entry and not entry[0].legs:
+                del self._tokens[tok]
                 self._sessions.pop(entry[0].sid, None)
 
     def issue_pair(self) -> tuple[str, str] | None:
@@ -124,8 +143,14 @@ class RelayRegistry:
                 return
             await _send(conn, {"type": "relay_ready"})
             other = sess.legs["R" if role == "S" else "S"]
-            await self._pump(sess, conn, other)
-        except (ProtocolError, ValueError):
+            try:
+                async with asyncio.timeout(self.limits.relay_session_lifetime_s):
+                    await self._pump(sess, conn, other)
+            except (SessionLimit, TimeoutError) as exc:
+                code = exc.code if isinstance(exc, SessionLimit) else "session_expired"
+                error: dict[str, object] = {"type": "error", "code": code}
+                await asyncio.gather(*(_send(leg, error) for leg in sess.legs.values()))
+        except (ProtocolError, ValueError, RecursionError):
             await _send(conn, {"type": "error", "code": "bad_relay_message"})
         except TimeoutError:
             await _send(conn, {"type": "error", "code": "timeout"})
@@ -161,11 +186,15 @@ class RelayRegistry:
         return sess, role
 
     async def _pump(self, sess: RelaySession, src: ServerConnection, dst: ServerConnection) -> None:
-        """Forward binary frames src -> dst with backpressure, caps and an idle deadline."""
+        """Forward binary frames src -> dst with backpressure, caps and an idle deadline.
+
+        send() has the same deadline as recv(): if both peers stop reading, both directions wait
+        in send() and nothing else would end the session.
+        """
         while not sess.done.is_set():
             idle_left = self.limits.relay_idle_timeout_s - (self.clock() - sess.last_activity)
             if idle_left <= 0:
-                raise TimeoutError
+                raise SessionLimit("idle_timeout")
             try:
                 async with asyncio.timeout(idle_left):
                     msg = await src.recv()
@@ -176,9 +205,13 @@ class RelayRegistry:
             decode_frame(msg)  # exact internal length and type-size consistency
             sess.bytes_forwarded += len(msg)
             if sess.bytes_forwarded > self.limits.relay_byte_cap:
-                raise ProtocolError("relay byte cap reached")
+                raise SessionLimit("byte_cap")
             sess.last_activity = self.clock()
-            await dst.send(msg)  # awaits the write buffer draining: backpressure
+            try:
+                async with asyncio.timeout(self.limits.relay_idle_timeout_s):
+                    await dst.send(msg)  # awaits the write buffer draining: backpressure
+            except TimeoutError:
+                raise SessionLimit("idle_timeout") from None
 
 
 async def _send(conn: ServerConnection, payload: dict[str, object]) -> None:

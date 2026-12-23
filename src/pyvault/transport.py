@@ -35,7 +35,15 @@ from .config import (
 from .exceptions import ConnectionLostError, ConnectivityError, ProtocolError, UsageError
 from .protocol import decode_frame, encode_frame, read_frame
 from .relay import close_ws
-from .signaling_client import PairInfo, SignalingClient, proxy_setting, ws_url
+from .signaling_client import (
+    PairInfo,
+    SignalingClient,
+    is_loopback_url,
+    proxy_setting,
+    safe_code,
+    ws_url,
+)
+from .signaling_server import BadMessage, parse_signal
 
 Mode = Literal["auto", "direct", "relay"]
 Kind = Literal["direct", "relay"]
@@ -108,17 +116,19 @@ class RelayTransport:
         except (OSError, InvalidHandshake, InvalidURI, TimeoutError) as exc:
             raise ConnectivityError(f"cannot reach relay ({type(exc).__name__})") from exc
         try:
-            await ws.send(json.dumps({"v": SIGNAL_VERSION, "type": "relay_auth", "token": token}))
             async with asyncio.timeout(wait):
+                await ws.send(
+                    json.dumps({"v": SIGNAL_VERSION, "type": "relay_auth", "token": token})
+                )
                 raw = await ws.recv()
             msg = json.loads(raw) if isinstance(raw, str) else None
             if not isinstance(msg, dict) or msg.get("type") != "relay_ready":
                 code = msg.get("code") if isinstance(msg, dict) else None
-                raise ConnectivityError(f"relay refused: {str(code)[:40]}")
-        except (ConnectionClosed, TimeoutError, ValueError) as exc:
+                raise ConnectivityError(f"relay refused: {safe_code(code)}")
+        except (ConnectionClosed, TimeoutError, ValueError, RecursionError) as exc:
             await close_ws(ws)
             raise ConnectivityError("relay did not pair both peers") from exc
-        except ConnectivityError:
+        except BaseException:  # also a cancellation
             await close_ws(ws)
             raise
         return cls(ws)
@@ -142,11 +152,23 @@ class RelayTransport:
         except ConnectionClosed as exc:
             raise ConnectionLostError("relay connection closed") from exc
         if isinstance(msg, str):
-            raise ProtocolError("unexpected text message on relay")
+            raise _relay_text_error(msg)
         return decode_frame(msg)
 
     async def close(self) -> None:
         await close_ws(self.ws)
+
+
+def _relay_text_error(text: str) -> ProtocolError:
+    """The relay explains why it ends a session with a text error. Any other text is a violation.
+    The session is over in both cases."""
+    try:
+        code = parse_signal(text, {"error": ({"code"}, set())})["code"]
+    except BadMessage:
+        code = None
+    if code is None or safe_code(code) != code:
+        return ProtocolError("unexpected text message on relay")
+    return ConnectionLostError(f"the relay ended the session: {code}")
 
 
 # ---------------------------------------------------------------- candidate policy
@@ -157,6 +179,19 @@ def parse_networks(nets: Iterable[str]) -> list[ipaddress.IPv4Network | ipaddres
         return [ipaddress.ip_network(n, strict=False) for n in nets]
     except ValueError as exc:
         raise UsageError(f"invalid network: {exc}") from exc
+
+
+def permitted_networks(
+    server: str, nets: Sequence[str]
+) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    """The networks the receiver may connect to.
+
+    The loopback default only makes sense when the server runs on this computer too. A remote
+    server could otherwise make the receiver connect to its own local services.
+    """
+    if tuple(nets) == DEFAULT_DIRECT_NETS and not is_loopback_url(server):
+        return []
+    return parse_networks(nets)
 
 
 def allowed_candidates(
@@ -176,7 +211,7 @@ def allowed_candidates(
             ip = ipaddress.ip_address(host)
         except ValueError:
             continue
-        if ip.is_unspecified or ip.is_multicast or ip.is_reserved:
+        if ip.is_unspecified or ip.is_multicast or (ip.is_reserved and not ip.is_loopback):
             continue
         if any(ip.version == n.version and ip in n for n in nets):
             out.append((str(ip), port))
@@ -235,8 +270,12 @@ async def sender_establish(
     listener: DirectListener | None,
     server: str,
     timeout: float = DIRECT_CONNECT_TIMEOUT_S + 10,
+    mode: Mode = "auto",
 ) -> Transport:
-    """Sender side: wait for the receiver's path decision, then complete that path only."""
+    """Sender side: wait for the receiver's path decision, then complete that path only.
+
+    The decision arrives through the server, so it must also fit the ``mode`` the user chose.
+    """
     try:
         path = await sig.wait_path(timeout)
         if path == "direct":
@@ -249,6 +288,8 @@ async def sender_establish(
                 raise ConnectivityError("receiver did not connect directly") from exc
             listener.claimed = True
             return TcpTransport(reader, writer)
+        if mode == "direct":
+            raise ConnectivityError("peer chose relay but relay mode is off")
         if pair.relay_token is None:
             raise ConnectivityError("relay chosen but not available")
         if listener is not None:
@@ -316,13 +357,18 @@ async def host_session(
         adv = advertise or bind_host
         if adv not in ("0.0.0.0", "::"):  # noqa: S104 # nosec B104 - we refuse to advertise it
             candidates.append({"host": adv, "port": listener.port})
+    transport: Transport | None = None
     try:
         async with SignalingClient(server, access) as sig:
             on_room(await sig.register(caps, candidates))
             pair = await sig.wait_paired()
             report("paired; waiting for the peer's path decision")
-            transport = await sender_establish(sig, pair, listener, server)
+            transport = await sender_establish(sig, pair, listener, server, mode=mode)
             await sig.leave()
+    except BaseException:  # also a cancellation while leaving the room
+        if transport is not None:
+            await transport.close()
+        raise
     finally:
         if listener is not None:
             await listener.close()  # keeps the connection if a session claimed it
@@ -339,11 +385,17 @@ async def join_session(
     report: Callable[[str], None],
 ) -> Transport:
     """Join a room, choose the path and return the established transport."""
-    nets = parse_networks(direct_nets)
-    async with SignalingClient(server, access) as sig:
-        pair = await sig.join(room, sender_caps(mode))
-        report("paired; choosing a path")
-        transport = await receiver_establish(sig, pair, mode, server, nets)
-        await sig.leave()
+    nets = permitted_networks(server, direct_nets)
+    transport: Transport | None = None
+    try:
+        async with SignalingClient(server, access) as sig:
+            pair = await sig.join(room, sender_caps(mode))
+            report("paired; choosing a path")
+            transport = await receiver_establish(sig, pair, mode, server, nets)
+            await sig.leave()
+    except BaseException:  # also a cancellation while leaving the room
+        if transport is not None:
+            await transport.close()
+        raise
     report(f"path established: {transport.kind}")
     return transport

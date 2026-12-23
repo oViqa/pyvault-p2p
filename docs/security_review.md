@@ -1,13 +1,65 @@
-# Security review
+# Security reviews
 
-> **Same-session AI self-review, not a professional audit.** Date: 22 Dec 2026. The reviewer
-> (Claude Code) also wrote the handshake code, so this is not an independent review. An
-> independent pass with fresh context is still recommended before release.
+> **AI reviews, not a professional audit.** No person has reviewed this code for security.
+
+| Date | Reviewer | Scope | Independent of the author? |
+|---|---|---|---|
+| 22 Dec 2026 | Claude Code, the session that wrote the code | handshake, crypto, network (commit `65a5dd4`) | no |
+| 23 Dec 2026 | Two `security-auditor` agents with fresh context and read-only access | A: files, transfer, commands. B: handshake, crypto, network (commit `0962198`) | partly: they had not written the code, but they are the same kind of AI |
+
+**Result:** no critical or high finding in any review, and no break of the handshake, the keys or the
+records. The 23 Dec reviewers only read the code. Each finding was then checked, and fixed with a test
+that failed before the fix, unless the table says otherwise.
+
+## Reviews of 23 December
+
+### A. Files, transfer, commands
+
+| # | Severity | Problem | Fix | Test |
+|---|---|---|---|---|
+| A1 | Medium | Text chosen by the server (error code, room code) reached the terminal unchecked and could clear it or fake a message. | Codes and room are checked; every error text is made printable | `test_errors_cannot_control_the_terminal`, tests in `test_signaling` and `test_transport` |
+| A2 | Low | Ctrl+C while the `.part` file was being created left it behind. | Created inside the cleanup block; a second Ctrl+C waits too | `test_cancel_while_the_part_file_is_created` |
+| A3 | Low | After the last chunk, an abort or a damaged result was reported as a failure although the file could be saved. | "Not confirmed" (exit 8); the receiver is told the path | `test_cancel_while_publishing_tells_the_truth`, `test_tampered_result_is_unconfirmed` |
+| A4 | Low | A file name missing from the output encoding (Arabic, with cp1252) crashed the command. | Escaped instead | `test_name_that_the_output_encoding_lacks` |
+| A5 | Low | Closing the terminal or SIGTERM left partial data on disk. | Same cleanup as Ctrl+C on POSIX | `test_stop_signals_clean_up_like_ctrl_c` |
+| A6 | Low | Blank characters and long runs of spaces could hide the real extension; `-rf` was accepted as a name. | Refused; a leading `-` gets the prefix `_` | `test_unsafe_names_rejected`, `test_a_name_cannot_look_like_an_option` |
+| A7 | Low | An approved but malicious peer can nearly fill the disk (up to 64 GiB). | **Accepted**: the size is shown and Ctrl+C deletes the partial file | none |
+
+### B. Handshake, crypto, network
+
+| # | Severity | Problem | Fix | Test |
+|---|---|---|---|---|
+| B1 | Medium | If both peers stopped reading, a relay slot was held forever. | Deadline on sending, and a session lifetime | two-way flood and slow-drip tests in `test_relay` |
+| B2 | Medium | A client that sent pings and never read the answers made the service store them without limit. Reproduced: more than 4 MiB in about 15 s, and empty pings froze the whole service. | Connection cut above 262 260 unread bytes; answers sent in one write | `test_ping_flood_cannot_grow_the_write_buffer` |
+| B3 | Low | Abandoned pairings kept a relay slot for 60 s. | Freed when the pair leaves | `test_relay_slot_is_released_when_the_pair_leaves` |
+| B4 | Low | A malicious server could move a `--transport direct` sender to the relay. | Refused | `test_transport` (new parameter, so the attack itself was not run before the fix) |
+| B5 | Low | A remote server could make the receiver connect to services on its own computer. | Loopback only with a local server or explicit permission | `test_transport` |
+| B6 | Low | Malformed server messages crashed the client. | Clean error | `test_transport`, `test_signaling` |
+| B7 | Low | Wrong demo secrets were not counted, one IPv6 user could use many addresses, and web pages could reach the service. | Separate limiter, /64 counting, `Origin` refused. The limiter does not stop guessing; the length of the secret does. | `test_signaling` |
+| B8 | Low | **The documents said that the relay cannot see the safety code. It can compute it.** The design does not need it to be secret. | Documents corrected | `test_what_the_relay_can_and_cannot_see` |
+| B9 | Info | Exit codes for a silent peer and for relay limits; `::1` refused; connections not closed on cancellation; relay token visible in a debug text. | Fixed | `test_silent_peer_times_out`, `test_relay`, `test_transport` |
+
+### Accepted or remaining
+
+* Only a person outside the project can give an independent opinion on the protocol adaptation (ADR-003).
+* A malicious server can still exhaust a client's memory with a ping flood. It learns nothing from it.
+* `BoundedConnection` replaces an internal method of `websockets`. Rerun its tests when upgrading.
+* The output folder must not be shared with other users. On Windows, received files get the permissions
+  of the folder and no "downloaded from the internet" mark. Closing the window there can leave a
+  `.part` file.
+* After a power cut just after "RECEIVED", the final file name might be lost on some file systems.
+* With a remote `ws://` server, room codes and relay tokens are readable on the network. Use `wss://`.
+
+---
+
+## Self-review of 22 December
+
+The rest of this page is the first review, as written then, with its open points closed later.
 
 **Scope:** `src/pyvault` at commit `65a5dd4`, tests, `uv.lock`, logging, `docs/threat_model.md`,
-`docs/protocol.md`, ADR-003. File transfer is not in scope: it does not exist yet.
+`docs/protocol.md`, ADR-003. File transfer was not in scope: it did not exist on 22 Dec.
 
-## Tool results
+### Tool results
 
 | Command | Result |
 |---|---|
@@ -15,7 +67,7 @@
 | `uv run pip-audit` | no known vulnerabilities (the local project is not on PyPI, not audited) |
 | `uv run ruff check .` | all checks passed |
 
-## Handshake checklist (ADR-003)
+### Handshake checklist (ADR-003)
 
 | Check | Result | Evidence |
 |---|---|---|
@@ -31,7 +83,7 @@
 "OK" means that the code matches the specification. It is not a proof that the adapted protocol
 is secure, and no attack probability is claimed for it.
 
-## Findings
+### Findings
 
 No critical or high finding. All seven below were reproduced before the fix, then fixed and
 covered by a regression test.
@@ -49,7 +101,7 @@ covered by a regression test.
 Also fixed: cancelling `abort()` while it was blocked could skip closing the connection
 (`test_cancelling_a_blocked_abort_still_closes`). Found by reading, not reproduced first.
 
-## Open points
+### Open points
 
 | Severity | Point | Plan |
 |---|---|---|
@@ -58,4 +110,4 @@ Also fixed: cancelling `abort()` while it was blocked could skip closing the con
 | Low | One client can use up the connection cap. This blocks the service but exposes nothing. | accepted for a short demo |
 | Fixed 23 Dec | A slow receiver triggered the WebSocket keepalive and cut the relay transfer after about 40 s (reproduced at 128 KB/s). | `test_keepalive_does_not_cut_a_slow_receiver`, `test_receiver_paused_for_45_s_with_real_timeouts` (slow) |
 | Fixed 23 Dec | A peer that stopped reading could block `RelayTransport.close()` and keep a relay slot: closing and sending the error message had no deadline. Same kind of problem as findings 1 and 2, missed on the relay path. | `test_stalled_peer_cannot_block_relay_send_or_close` |
-| To check | File names, sizes, paths and disk handling | written and tested on 23 Dec (`test_file_manager`, `test_transfer`), **not reviewed yet**; 27 Dec |
+| Done 23 Dec | File names, sizes, paths and disk handling | review A above |

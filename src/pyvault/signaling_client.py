@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from types import TracebackType
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -14,6 +15,7 @@ from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 
 from .config import MAX_SIGNAL_MESSAGE, PAIRING_WAIT_S, SIGNAL_PATH, SIGNAL_VERSION
 from .exceptions import SignalingError, UsageError
+from .relay import close_ws
 from .signaling_server import BadMessage, parse_signal
 
 SERVER_MESSAGES: dict[str, tuple[set[str], set[str]]] = {
@@ -28,8 +30,15 @@ SERVER_MESSAGES: dict[str, tuple[set[str], set[str]]] = {
 @dataclass(frozen=True)
 class PairInfo:
     peer_caps: list[str]
-    relay_token: str | None
+    relay_token: str | None = field(repr=False)
     candidates: list[dict[str, Any]]
+
+
+def safe_code(value: object) -> str:
+    """An error code from an untrusted server ends up on a terminal: show only a plain word."""
+    if isinstance(value, str) and re.fullmatch(r"[a-z_]{1,40}", value):
+        return value
+    return "unknown"
 
 
 def is_loopback_url(url: str) -> bool:
@@ -84,7 +93,7 @@ class SignalingClient:
         tb: TracebackType | None,
     ) -> None:
         if self._ws is not None:
-            await self._ws.close()
+            await close_ws(self._ws)
 
     @property
     def ws(self) -> ClientConnection:
@@ -113,15 +122,18 @@ class SignalingClient:
         except BadMessage as exc:
             raise SignalingError("malformed message from rendezvous service") from exc
         if msg["type"] == "error":
-            code = msg["code"] if isinstance(msg["code"], str) else "error"
-            raise SignalingError(f"rendezvous refused: {code[:40]}")
+            raise SignalingError(f"rendezvous refused: {safe_code(msg['code'])}")
         return msg
 
     async def register(self, caps: list[str], candidates: list[dict[str, Any]]) -> str:
         await self._send("register", caps=caps, candidates=candidates)
         msg = await self._recv(10.0)
         room = msg.get("room")
-        if msg["type"] != "registered" or not isinstance(room, str) or len(room) != 6:
+        if (
+            msg["type"] != "registered"
+            or not isinstance(room, str)
+            or not re.fullmatch(r"[0-9]{6}", room)
+        ):
             raise SignalingError("unexpected rendezvous reply")
         return room
 
@@ -160,6 +172,6 @@ def _pair_info(msg: dict[str, Any]) -> PairInfo:
         raise SignalingError("malformed pairing message")
     if token is not None and not isinstance(token, str):
         raise SignalingError("malformed pairing message")
-    if not isinstance(cands, list):
+    if not isinstance(cands, list) or not all(isinstance(c, dict) for c in cands):
         raise SignalingError("malformed pairing message")
     return PairInfo(list(caps), token, list(cands))

@@ -37,15 +37,21 @@ MAX_CONNECTIONS = 256  # open WebSockets on the whole service, admitted or not
 RATE_WINDOW_S = 60.0
 MAX_REGISTER_PER_WINDOW = 10
 MAX_JOIN_PER_WINDOW = 20
+MAX_ACCESS_FAILURES_PER_WINDOW = 10  # wrong demo secrets, counted apart from the other limits
 MAX_RATE_ENTRIES = 1_024
 MAX_CANDIDATES = 4
 RELAY_TOKEN_BYTES = 32
 RELAY_TOKEN_LIFETIME_S = 60.0
 RELAY_IDLE_TIMEOUT_S = 120.0
+RELAY_SESSION_LIFETIME_S = 24 * 3600.0  # absolute; same as the engine's longest transfer
+PUBLIC_DEMO_RELAY_LIFETIME_S = SESSION_LIFETIME_S  # in --public-demo mode
 RELAY_MAX_QUEUE = 4  # websockets incoming queue (messages) per leg
 DEFAULT_RELAY_BYTE_CAP = 8 * 2**30  # per session, local default
 PUBLIC_DEMO_RELAY_BYTE_CAP = 64 * 2**20  # per session in --public-demo mode
 MAX_CONCURRENT_RELAY_SESSIONS = 8
+# Bytes the service may hold for a client that does not read. Forwarding needs about 100 KiB (one
+# frame above the 32 KiB limit of websockets), so a slow receiver never reaches this.
+MAX_WRITE_BUFFER = 4 * MAX_FRAME_SIZE
 
 # ---------------------------------------------------------------- timeouts (seconds)
 HANDSHAKE_TIMEOUT_S = 30.0
@@ -76,9 +82,11 @@ class ServerLimits:
     rate_window_s: float = RATE_WINDOW_S
     max_register_per_window: int = MAX_REGISTER_PER_WINDOW
     max_join_per_window: int = MAX_JOIN_PER_WINDOW
+    max_access_failures_per_window: int = MAX_ACCESS_FAILURES_PER_WINDOW
     max_rate_entries: int = MAX_RATE_ENTRIES
     relay_token_lifetime_s: float = RELAY_TOKEN_LIFETIME_S
     relay_idle_timeout_s: float = RELAY_IDLE_TIMEOUT_S
+    relay_session_lifetime_s: float = RELAY_SESSION_LIFETIME_S
     relay_byte_cap: int = DEFAULT_RELAY_BYTE_CAP
     max_relay_sessions: int = MAX_CONCURRENT_RELAY_SESSIONS
 

@@ -22,7 +22,13 @@ import typer
 
 from . import __version__
 from . import history as store
-from .config import DEMO_SECRET_ENV, PUBLIC_DEMO_RELAY_BYTE_CAP, ServerLimits, resolve_server
+from .config import (
+    DEMO_SECRET_ENV,
+    PUBLIC_DEMO_RELAY_BYTE_CAP,
+    PUBLIC_DEMO_RELAY_LIFETIME_S,
+    ServerLimits,
+    resolve_server,
+)
 from .exceptions import ExitCode, PyVaultError
 from .signaling_server import format_room_code, normalize_room_code
 from .transport import Mode
@@ -155,10 +161,14 @@ def serve(
         if len(secret) < MIN_SECRET_LEN:
             typer.secho(f"error: secret must be at least {MIN_SECRET_LEN} characters", err=True)
             raise typer.Exit(int(ExitCode.USAGE))
-        limits = ServerLimits(relay_byte_cap=PUBLIC_DEMO_RELAY_BYTE_CAP, max_relay_sessions=2)
+        limits = ServerLimits(
+            relay_byte_cap=PUBLIC_DEMO_RELAY_BYTE_CAP,
+            max_relay_sessions=2,
+            relay_session_lifetime_s=PUBLIC_DEMO_RELAY_LIFETIME_S,
+        )
     typer.echo(f"pyvault service on ws://{host}:{port}  (paths /signal, /relay, /healthz)")
     if public_demo:
-        typer.echo("public-demo mode: access secret required, relay cap 64 MiB per session")
+        typer.echo("public-demo mode: secret required, relay cap 64 MiB and 30 min per session")
     typer.echo("Press Ctrl+C to stop. Nothing is stored on disk.")
     _run(run_forever(host, port, limits, secret))
 

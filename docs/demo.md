@@ -73,7 +73,8 @@ Both sides should print `PROBE OK path=relay ... sha256=<same 16 hex characters>
 
 ## 4. Send a real file (only after PROBE OK)
 
-Use a harmless test file of **at most 50 MB**: `--public-demo` cuts a session at 64 MiB.
+Use a harmless test file of **at most 50 MB**: `--public-demo` cuts a session at 64 MiB or after
+30 minutes.
 
 ```
 A: uv run pyvault send demo.bin --server wss://<random>.trycloudflare.com --transport relay --access-prompt

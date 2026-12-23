@@ -29,7 +29,7 @@ Human channel (in person or by phone): the users compare the SAS. Assumed authen
 |---|---|---|---|---|---|
 | Passive network observer | IPs, ports, timing, frame sizes, total volume ≈ file size | record traffic | AES-256-GCM records; metadata is encrypted | `test_crypto` | traffic analysis reveals approximate size and timing |
 | Active network attacker (MITM) | as above | modify, drop, replay, reorder, inject, substitute keys | commit-then-reveal SAS; AEAD with exact counters; TH in AAD | `test_handshake`, `test_crypto`, `test_security` | two codes can match by coincidence, since there are 10^6 values; no bound is claimed for our adaptation |
-| Malicious rendezvous | room codes, caps, candidates, relay tokens, client IPs | pair the wrong peers, swap candidates, DoS | SAS does not trust the server; candidate allow-list; no keys in signaling | `test_signaling`, `test_transport` | DoS; learns who talks to whom and when |
+| Malicious rendezvous | room codes, caps, candidates, relay tokens, client IPs | pair the wrong peers, swap candidates, DoS | SAS does not trust the server; candidate allow-list, loopback only with a local server; direct-only mode refuses a relay path; server texts checked before display; no keys in signaling | `test_signaling`, `test_transport` | DoS, including a ping flood against a client; learns who talks to whom and when |
 | Malicious relay / tunnel (Cloudflare) | public keys, commitment, nonces, ciphertext sizes, timing, IPs | same as active MITM | same as MITM; outer TLS is not relied on for end-to-end security | `test_relay` + handshake tests | as MITM |
 | Unintended room joiner (guessed or stolen code) | its own session | join first | one-time code, 120 s, rate limits, SAS mismatch | `test_signaling` | gets the room if faster, but cannot pass SAS without the user's "y" |
 | Malicious authenticated peer | everything it is sent | send oversized, lying or malformed metadata, a wrong digest or a hostile file name | strict metadata validation, size caps, disk preflight, safe basename, no auto-open | `test_transfer` (hostile names, metadata, sizes, order, digest) | can still send a harmful but well-formed file, and one large enough (up to 64 GiB) to nearly fill the disk: the size is shown and Ctrl+C deletes the partial file |
@@ -47,9 +47,9 @@ Human channel (in person or by phone): the users compare the SAS. Assumed authen
 | disconnect mid-transfer | Session terminated. No resumption. No partial output. |
 | reflection | Role byte checked. Direction constants differ, so the nonces differ per direction. |
 | downgrade | No negotiation. Version and suite are in TH, which is part of the AAD. |
-| memory exhaustion | Length validated before the read. Bounded queues (websockets max_queue = 4). One chunk in flight. |
+| memory exhaustion | Length validated before the read. Bounded queues (websockets max_queue = 4). One chunk in flight. The service cuts a connection with more than 262 260 bytes of unread output (`test_ping_flood_cannot_grow_the_write_buffer`). |
 | disk exhaustion | Free-space preflight with a margin. A disk-full error deletes the `.part`. |
-| abuse of a public demo | Access secret in the first message, 64 MiB relay cap, 2 sessions, rate limits, short tunnel lifetime. |
+| abuse of a public demo | Access secret in the first message, 64 MiB and 30 min per relay session, 2 sessions, rate limits, browser origins refused, short tunnel lifetime. Guessing the secret is prevented by its length (20 characters or more), not by the limiter. |
 
 ## Assumptions
 

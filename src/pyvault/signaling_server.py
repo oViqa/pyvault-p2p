@@ -14,6 +14,7 @@ one. That is intentionally conservative; the demo access secret is the public ad
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hmac
 import ipaddress
 import json
@@ -32,9 +33,11 @@ from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
 
 from .config import (
+    CLOSE_TIMEOUT_S,
     MAX_CANDIDATES,
     MAX_FRAME_SIZE,
     MAX_SIGNAL_MESSAGE,
+    MAX_WRITE_BUFFER,
     RELAY_MAX_QUEUE,
     RELAY_PATH,
     SIGNAL_PATH,
@@ -42,7 +45,7 @@ from .config import (
     ServerLimits,
 )
 from .exceptions import UsageError
-from .relay import RelayRegistry
+from .relay import RelayRegistry, close_ws
 
 log = logging.getLogger("pyvault.server")
 
@@ -144,7 +147,8 @@ def check_candidates(value: Any) -> list[dict[str, Any]]:
             ip = ipaddress.ip_address(host)
         except ValueError as exc:
             raise BadMessage() from exc
-        if ip.is_unspecified or ip.is_multicast or ip.is_reserved:
+        # ::1 is inside a reserved block, but it is an ordinary loopback address.
+        if ip.is_unspecified or ip.is_multicast or (ip.is_reserved and not ip.is_loopback):
             raise BadMessage()
         if isinstance(ip, ipaddress.IPv4Address) and ip == ipaddress.IPv4Address("255.255.255.255"):
             raise BadMessage()
@@ -168,6 +172,19 @@ def dumps(mtype: str, **fields: Any) -> str:
 
 
 # ---------------------------------------------------------------- rate limiting
+
+
+def rate_key(addr: str) -> str:
+    """The address to count. One IPv6 user usually owns a whole /64, so it counts as one."""
+    try:
+        ip = ipaddress.ip_address(addr)
+    except ValueError:
+        return addr
+    if isinstance(ip, ipaddress.IPv4Address):
+        return str(ip)
+    if ip.ipv4_mapped is not None:
+        return str(ip.ipv4_mapped)
+    return str(ipaddress.IPv6Network((int(ip), 64), strict=False))
 
 
 class RateLimiter:
@@ -212,8 +229,8 @@ class Room:
     candidates: list[dict[str, Any]]
     paired: asyncio.Event = field(default_factory=asyncio.Event)
     receiver: Peer | None = None
-    sender_token: str | None = None
-    tokens: tuple[str, str] | None = None
+    sender_token: str | None = field(default=None, repr=False)
+    tokens: tuple[str, str] | None = field(default=None, repr=False)
     closed: asyncio.Event = field(default_factory=asyncio.Event)
     sender_ready: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -234,6 +251,22 @@ class Rendezvous:
         self.join_rl = RateLimiter(
             limits.max_join_per_window, limits.rate_window_s, limits.max_rate_entries, clock
         )
+        self.denied_rl = RateLimiter(
+            limits.max_access_failures_per_window,
+            limits.rate_window_s,
+            limits.max_rate_entries,
+            clock,
+        )
+
+    def _check_access(self, msg: dict[str, Any], addr: str) -> None:
+        """Only failures are counted, so a right secret always works: behind a tunnel all
+        clients share one address, and one of them must not lock out the others."""
+        try:
+            check_access(msg, self.demo_secret)
+        except BadMessage:
+            if not self.denied_rl.allow(addr):
+                raise BadMessage("rate_limited") from None
+            raise
 
     def expire_rooms(self) -> None:
         now = self.clock()
@@ -246,7 +279,7 @@ class Rendezvous:
             room.closed.set()
 
     async def handle(self, conn: ServerConnection) -> None:
-        addr = str(conn.remote_address[0]) if conn.remote_address else "?"
+        addr = rate_key(str(conn.remote_address[0])) if conn.remote_address else "?"
         try:
             async with asyncio.timeout(FIRST_MESSAGE_TIMEOUT_S):
                 raw = await conn.recv()
@@ -257,7 +290,7 @@ class Rendezvous:
                     "join": ({"room", "caps"}, {"access"}),
                 },
             )
-            check_access(msg, self.demo_secret)
+            self._check_access(msg, addr)
             if msg["type"] == "register":
                 await self._sender(conn, addr, msg)
             else:
@@ -269,7 +302,7 @@ class Rendezvous:
         except ConnectionClosed:
             pass
         finally:
-            await conn.close()
+            await close_ws(conn)
 
     async def _sender(self, conn: ServerConnection, addr: str, msg: dict[str, Any]) -> None:
         caps = check_caps(msg["caps"])
@@ -287,8 +320,8 @@ class Rendezvous:
         room = Room(code, self.clock(), Peer(conn, caps), candidates)
         self.rooms[code] = room
         try:
-            await conn.send(
-                dumps("registered", room=code, expires_in=int(self.limits.room_lifetime_s))
+            await _send(
+                conn, dumps("registered", room=code, expires_in=int(self.limits.room_lifetime_s))
             )
             try:
                 async with asyncio.timeout(self.limits.room_lifetime_s):
@@ -299,8 +332,8 @@ class Rendezvous:
                 return  # sender left before pairing
             if room.receiver is None:
                 return
-            await conn.send(
-                dumps("paired", peer_caps=room.receiver.caps, relay_token=room.sender_token)
+            await _send(
+                conn, dumps("paired", peer_caps=room.receiver.caps, relay_token=room.sender_token)
             )
             room.sender_ready.set()
             await self._forward_session(room, room.sender, room.receiver, {"leave"})
@@ -333,15 +366,20 @@ class Rendezvous:
         room.sender_token = tokens[0] if tokens else None
         room.tokens = tokens
         room.paired.set()
-        await conn.send(
-            dumps(
-                "paired",
-                peer_caps=room.sender.caps,
-                candidates=room.candidates if "direct" in caps else [],
-                relay_token=tokens[1] if tokens else None,
-            )
+        reply = dumps(
+            "paired",
+            peer_caps=room.sender.caps,
+            candidates=room.candidates if "direct" in caps else [],
+            relay_token=tokens[1] if tokens else None,
         )
-        await self._forward_session(room, room.receiver, room.sender, {"path", "leave"})
+        try:
+            await _send(conn, reply)
+            await self._forward_session(room, room.receiver, room.sender, {"path", "leave"})
+        finally:
+            # Clients leave only after both relay legs are connected (revoke then does nothing).
+            # If they left earlier, free the relay slot now instead of after the token lifetime.
+            if tokens:
+                self.relay.revoke(tokens)
 
     async def _forward_session(self, room: Room, me: Peer, other: Peer, may_send: set[str]) -> None:
         """Relay a few small control messages to the paired peer until leave or lifetime."""
@@ -365,7 +403,7 @@ class Rendezvous:
                         raise BadMessage("too_many_messages")
                     await room.sender_ready.wait()  # never overtake the sender's "paired"
                     try:
-                        await other.conn.send(raw)
+                        await _send(other.conn, raw)
                     except ConnectionClosed:
                         break
                     if msg["type"] == "leave":
@@ -374,7 +412,7 @@ class Rendezvous:
             pass
         finally:
             room.closed.set()
-            await other.conn.close()
+            await close_ws(other.conn)
 
 
 async def _wait_or_disconnect(conn: ServerConnection, event: asyncio.Event) -> None:
@@ -393,14 +431,40 @@ async def _wait_or_disconnect(conn: ServerConnection, event: asyncio.Event) -> N
         await asyncio.gather(waiter, reader, return_exceptions=True)
 
 
+async def _send(conn: ServerConnection, text: str | bytes) -> None:
+    """send() waits for the write buffer, so a client that does not read needs a deadline."""
+    async with asyncio.timeout(CLOSE_TIMEOUT_S):
+        await conn.send(text)
+
+
 async def _send_error(conn: ServerConnection, code: str) -> None:
-    try:
-        await conn.send(dumps("error", code=code))
-    except ConnectionClosed:
-        pass
+    with contextlib.suppress(ConnectionClosed, TimeoutError):
+        await _send(conn, dumps("error", code=code))
 
 
 # ---------------------------------------------------------------- process
+
+
+class BoundedConnection(ServerConnection):
+    """Limits what a client that sends pings but never reads the pongs can make us store.
+
+    websockets answers pings by itself, even before admission, and puts no limit on the pongs that
+    wait to be sent. This overrides its method that writes to the socket:
+
+    * all pending frames go out in one write (asyncio adds up its whole buffer at every write, so
+      thousands of tiny pongs would block the service for minutes),
+    * a connection with too much unread output is cut.
+    """
+
+    def send_data(self) -> None:
+        frames = self.protocol.data_to_send()
+        if data := b"".join(frames):
+            self.transport.write(data)
+        if self.transport.get_write_buffer_size() > MAX_WRITE_BUFFER:
+            self.transport.abort()
+        elif b"" in frames:  # websockets marks the end of the stream this way
+            with contextlib.suppress(OSError):  # the client is already gone
+                self.transport.write_eof()
 
 
 def _make_router(
@@ -420,6 +484,7 @@ def _make_router(
         nonlocal active
         if active >= max_connections:  # bounds sockets and memory before any admission check
             await _send_error(conn, "server_busy")
+            await close_ws(conn)
             return
         active += 1
         try:
@@ -460,6 +525,8 @@ async def start_server(
         compression=None,  # encrypted payloads do not compress; avoids compression side channels
         max_size=MAX_FRAME_SIZE,
         max_queue=RELAY_MAX_QUEUE,
+        origins=[None],  # our clients send no Origin; a web page always does
+        create_connection=BoundedConnection,
         server_header=None,
     )
     return server, rendezvous, relay

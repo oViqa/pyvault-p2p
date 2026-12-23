@@ -124,12 +124,21 @@ METADATA; the sender then stops. A zero-byte file has zero chunks and the SHA-25
 | error | server → client | `code`: bad_message, unsupported_version, unexpected_type, too_large, access_denied, rate_limited, server_busy, room_unavailable, expired, timeout, too_many_messages |
 
 Defaults: a room lives 120 s unpaired, there are at most 64 rooms, and each address may make
-10 registers and 20 joins per 60 s (the rate table tracks at most 1 024 addresses). The whole
+10 registers and 20 joins per 60 s (the rate table tracks at most 1 024 addresses; an IPv6 address counts as its /64). Wrong demo
+secrets are counted separately (10 per 60 s, then `rate_limited`), and a right secret is never refused
+because of them. Requests with an `Origin` header (web pages) get HTTP 403. The whole
 service accepts at most 256 open WebSockets, else `server_busy`. Clients send `access` only over
 `wss://` or to loopback. A joined
 room is deleted immediately (consumed). A paired session lasts at most 30 min, and each peer
-may forward at most 8 control messages. When the receiver chooses `direct`, the server revokes
-the unused relay tokens. Unknown or used codes all return the same `room_unavailable`.
+may forward at most 8 control messages. The server revokes the relay tokens when the
+receiver chooses `direct`, or when the pairing ends, unless a relay leg is already connected. Unknown
+or used codes all return the same `room_unavailable`.
+
+Each send and close of the server waits at most 5 s. A connection (`/signal` or `/relay`) with more
+than 262 260 bytes of unread output is cut. Clients do not trust the server's texts: a room code must
+be six digits, and an error code is shown only if it matches `[a-z_]{1,40}`. A sender in direct-only
+mode refuses the path `relay`. The default direct networks (loopback) apply only when the server URL
+is loopback too; otherwise the user must allow a network.
 
 ## 6. Relay (`/relay`)
 
@@ -138,10 +147,14 @@ Tokens are 32 random bytes (urlsafe), single-use, bound to one session and role,
 after 60 s. When both legs have joined, each leg receives `{"v":1,"type":"relay_ready"}`. After
 that, only binary frames are accepted, each checked with `decode_frame`. Further limits: 8 GiB
 per session (64 MiB with `--public-demo`), 8 concurrent sessions (2 in public demo), a 120 s
-idle timeout and a 4-message receive queue per leg. Sends await the write buffer, which gives
+idle timeout (also for a blocked send), a lifetime of 24 h (30 min in public demo) and a 4-message receive queue per leg. Sends await the write buffer, which gives
 backpressure. WebSocket pings are sent, but a late pong does not close a relay leg: behind a slow
 receiver the pong waits in the same queue as the data. The frame deadlines and the idle timeout
 detect a dead peer instead. Closing waits at most 5 s. When either leg closes, both close. The relay never dials out.
+
+Error codes: bad_relay_message, timeout, peer_absent, idle_timeout, byte_cap, session_expired. The last
+three go to both legs. After `relay_ready`, a client treats a well-formed error as a lost connection
+(exit 4) and any other text as a protocol violation (exit 5). Neither causes a fallback.
 
 ## 7. State tables
 
@@ -160,7 +173,7 @@ Receiver: `JOINED` → `PATH` → `HS_KEY` → `COMMIT_SENT` → `HS_DONE` (afte
 | RECEIVING | DATA_CHUNK with exact next seq and size, or TRANSFER_DONE after the last chunk | 60 s per frame | delete own `.part`, ABORT |
 | WAIT_RESULT (S) | TRANSFER_RESULT | 180 s (longer than the relay idle timeout, because the last chunks may still be on their way) | report "delivery unconfirmed", also after an ABORT or a damaged result: the file may already be saved |
 | Room | register → waiting (120 s) → paired (consumed) → forwarding (≤ 30 min) | see §5 | remove room, revoke tokens |
-| Relay leg | auth (10 s) → waiting peer (token life) → pumping (idle 120 s) | see §6 | close both legs, drop session |
+| Relay leg | auth (10 s) → waiting peer (token life) → pumping (idle or blocked send 120 s; at most 24 h, public demo 30 min) | see §6 | close both legs, drop session |
 
 File rules of the receiver: only a plain file name is accepted (at most 240 UTF-8 bytes, no path
 separators, control, formatting or known blank characters, no three spaces in a row, no Windows
