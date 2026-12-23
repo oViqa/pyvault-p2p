@@ -15,4 +15,4 @@ otherwise uses the relay. Both paths carry identical v2 frames.
 
 **Cost.** 0 MAD. **Consequences.** Cross-network transfers will almost always be relayed. The
 relay operator (us) and the tunnel provider are untrusted, so end-to-end security must come
-from the handshake. UDP hole punching cannot give us TCP and is deferred (see README).
+from the handshake. UDP hole punching cannot give us TCP and is deferred.

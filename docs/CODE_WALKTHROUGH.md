@@ -88,15 +88,14 @@ manual run by the author also gave `PROBE OK path=direct`.
 | `handshake.py` | commitment, nonce exchange, 6-digit SAS that both humans compare | not yet |
 | `file_manager.py` | read the file in 64 KiB chunks, SHA-256, safe `.part` writing | section 4.11 |
 | `peer_transfer.py` | the session: handshake → SAS → metadata → chunks → result | section 4.12 |
+| `history.py` | opt-in record of past transfers, without names, codes or addresses | section 2.12 |
 | `pyvault send` / `pyvault receive` | the real commands | section 4.10 |
 
 ### 1.4 Not written yet
 
 | Planned file | Purpose | Planned date |
 |---|---|---|
-| `history.py` | opt-in SQLite history (**no database schema exists yet**) | 27 Dec |
 | `gui.py` | optional PySide6 GUI (**no GUI exists**) | 28–29 Dec, if time |
-| French docs | defense | 28–29 Dec |
 
 ### 1.5 Missing or not working well
 
@@ -107,8 +106,6 @@ Nothing is broken in the code that exists. Rough edges found while testing:
 - `pyvault serve` prints `cancelled` when stopped with Ctrl+C. Harmless, just looks like an error.
 - The README smoke test shows `123-456` as an example code, which is easy to copy literally.
   Use the code your own `probe host` prints.
-- Some skills refer to files that don't exist yet (`docs/test_results.md`,
-  `docs/soutenance_fr.md`, `tests/test_security.py`).
 
 ---
 
@@ -204,8 +201,10 @@ is the moment a function says "I'm waiting, go do something else and come back".
 - In Python: `asyncio.open_connection(host, port)` gives a `(reader, writer)` pair for TCP; the
   `websockets` library gives a connection with `send()` and `recv()`.
 
-### 2.12 Things not in the code yet
-Databases (SQLite) arrive with `history.py`.
+### 2.12 A small database (`history.py`)
+SQLite is a complete database in one file, included in Python. `history.py` uses it only if you pass
+`--history`. Values go through `?` placeholders, never into the SQL text, so they cannot change the
+query. Each write is a **transaction**: it happens completely or not at all.
 
 ---
 

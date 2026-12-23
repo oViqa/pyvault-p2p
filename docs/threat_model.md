@@ -6,10 +6,12 @@ Written on 21 Dec 2026, before the handshake implementation, as required by the 
 ## Assets
 
 1. File contents and metadata (name, size, digest).
-2. Session secrets: X25519 private keys, shared secret Z, k_s2r, k_r2s and the SAS value.
+2. Session secrets: X25519 private keys, shared secret Z, k_s2r and k_r2s. The SAS is **not** a
+   secret: anyone who sees the handshake can compute it (`test_what_the_relay_can_and_cannot_see`).
+   Its protection is the commitment order and an authentic comparison. It is still never logged.
 3. The integrity of the received file and of the output directory.
 4. Availability of the small rendezvous/relay service during a demo.
-5. The user's privacy in local history: no paths, codes, SAS, IPs or tokens are stored.
+5. The user's privacy in local history: no names, digests, paths, codes, SAS, IPs or tokens are stored (`test_history_holds_nothing_private`).
 
 ## Trust boundaries
 
@@ -26,12 +28,12 @@ Human channel (in person or by phone): the users compare the SAS. Assumed authen
 | Adversary | Sees | Can do | Mitigation | Evidence | Residual risk |
 |---|---|---|---|---|---|
 | Passive network observer | IPs, ports, timing, frame sizes, total volume ≈ file size | record traffic | AES-256-GCM records; metadata is encrypted | `test_crypto` | traffic analysis reveals approximate size and timing |
-| Active network attacker (MITM) | as above | modify, drop, replay, reorder, inject, substitute keys | commit-then-reveal SAS; AEAD with exact counters; TH in AAD | `test_handshake`, `test_crypto`; `test_security` (planned) | about 1-in-10^6 chance per attempt with the analysed structure; no bound claimed for our adaptation |
+| Active network attacker (MITM) | as above | modify, drop, replay, reorder, inject, substitute keys | commit-then-reveal SAS; AEAD with exact counters; TH in AAD | `test_handshake`, `test_crypto`, `test_security` | two codes can match by coincidence, since there are 10^6 values; no bound is claimed for our adaptation |
 | Malicious rendezvous | room codes, caps, candidates, relay tokens, client IPs | pair the wrong peers, swap candidates, DoS | SAS does not trust the server; candidate allow-list; no keys in signaling | `test_signaling`, `test_transport` | DoS; learns who talks to whom and when |
 | Malicious relay / tunnel (Cloudflare) | public keys, commitment, nonces, ciphertext sizes, timing, IPs | same as active MITM | same as MITM; outer TLS is not relied on for end-to-end security | `test_relay` + handshake tests | as MITM |
 | Unintended room joiner (guessed or stolen code) | its own session | join first | one-time code, 120 s, rate limits, SAS mismatch | `test_signaling` | gets the room if faster, but cannot pass SAS without the user's "y" |
-| Malicious authenticated peer | everything it is sent | send oversized, lying or malformed metadata, a wrong digest or a hostile file name | strict metadata validation, size caps, disk preflight, safe basename, no auto-open | `test_transfer` (hostile names, metadata, sizes, order, digest) | can still send a harmful but well-formed file |
-| Local filesystem hazards | — | symlink redirection, name collisions, races | exclusive `.part` in the trusted dir, no-clobber publish | `test_file_manager` | crash leftovers; no secure erasure |
+| Malicious authenticated peer | everything it is sent | send oversized, lying or malformed metadata, a wrong digest or a hostile file name | strict metadata validation, size caps, disk preflight, safe basename, no auto-open | `test_transfer` (hostile names, metadata, sizes, order, digest) | can still send a harmful but well-formed file, and one large enough (up to 64 GiB) to nearly fill the disk: the size is shown and Ctrl+C deletes the partial file |
+| Local filesystem hazards | — | symlink redirection, name collisions, races | exclusive `.part` in the trusted dir, no-clobber publish | `test_file_manager` | a `.part` file stays after a power cut, SIGKILL, or closing the window on Windows; the output folder must not be shared with other users; on Windows, files get the folder's permissions and no "downloaded from the internet" mark; no secure erasure |
 
 ## Message-level threats
 
@@ -44,7 +46,7 @@ Human channel (in person or by phone): the users compare the SAS. Assumed authen
 | delay / stall | Deadlines on every read and send, on closing and on the SAS prompt. |
 | disconnect mid-transfer | Session terminated. No resumption. No partial output. |
 | reflection | Role byte checked. Direction constants differ, so the nonces differ per direction. |
-| downgrade | No negotiation. Version and suite are in TH and AAD. |
+| downgrade | No negotiation. Version and suite are in TH, which is part of the AAD. |
 | memory exhaustion | Length validated before the read. Bounded queues (websockets max_queue = 4). One chunk in flight. |
 | disk exhaustion | Free-space preflight with a margin. A disk-full error deletes the `.part`. |
 | abuse of a public demo | Access secret in the first message, 64 MiB relay cap, 2 sessions, rate limits, short tunnel lifetime. |

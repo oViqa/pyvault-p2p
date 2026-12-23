@@ -48,8 +48,9 @@ The service never sees keys, file names, sizes or contents. The relay only forwa
 | Two computers on different networks | ⏳ not verified yet |
 | Handshake, SAS, encryption (`crypto_engine.py`, `handshake.py`) | ✅ implemented and tested |
 | File transfer, `send` / `receive`: no overwriting, saved only after SHA-256 check | ✅ works on one machine |
-| Memory below 50 MB per peer (50 and 500 MiB files, Linux) | ✅ measured 23 Dec |
-| Opt-in SQLite history, optional GUI | 🔜 planned |
+| Memory below 50 MB per peer (files up to 2 100 MiB, Linux and Windows) | ✅ measured 23 Dec |
+| Opt-in local history (`--history`, `pyvault history list`), without names, codes or addresses | ✅ implemented and tested |
+| Graphical interface | not included |
 
 ## Install
 
@@ -136,9 +137,11 @@ command argument. A wrong secret is refused with `rendezvous refused: access_den
 ```
 pyvault serve [--host 127.0.0.1] [--port 8765] [--public-demo]
 pyvault send FILE [--server URL] [--transport auto|direct|relay] [--access-prompt]
-                  [--bind IP] [--advertise IP]
+                  [--history] [--bind IP] [--advertise IP]
 pyvault receive CODE [--out FOLDER] [--server URL] [--transport auto|direct|relay]
-                     [--access-prompt] [--allow-direct-net CIDR]...
+                     [--access-prompt] [--history] [--allow-direct-net CIDR]...
+pyvault history list [--limit N]
+pyvault history clear
 pyvault probe host [--server URL] [--transport auto|direct|relay] [--access-prompt]
                    [--bind IP] [--advertise IP] [--frames N] [--size BYTES]
 pyvault probe join CODE [--server URL] [--transport auto|direct|relay] [--access-prompt]
@@ -157,7 +160,8 @@ safety code question counts as "no": 3).
 |---|---|
 | `No such command 'host'` | It's `pyvault probe host`, not `pyvault host` |
 | `rendezvous refused: room_unavailable` | Wrong code, already used, or more than 120 s old |
-| `cannot reach rendezvous service` | `pyvault serve` isn't running, or the URL uses `https://` instead of `wss://` |
+| `cannot reach rendezvous service` | `pyvault serve` isn't running, or the address is wrong |
+| `server URL must start with ws:// or wss://` | Use `wss://` instead of `https://` |
 | `cannot listen on ... address already in use` | Another `pyvault serve` is running: `pkill -f "pyvault serve"` |
 | Browser shows `not found` at `http://127.0.0.1:8765/` | Normal: it's a WebSocket service. Try `/healthz` |
 

@@ -1,0 +1,133 @@
+# Test results
+
+Results recorded in [status.md](status.md) and [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md), or produced
+during the documentation pass of 23 Dec 2026. They are for commit `0962198` or earlier, except the
+last two rows of the documentation pass. Later commits need their own full runs. Nothing here is estimated.
+
+**All of these results come from one computer** (Windows 11 and its WSL2). See [Not run](#not-run).
+
+Values: PASS, FAIL, BLOCKED, NOT RUN.
+
+## Automated tests
+
+| Date (2026) | OS, Python | Command | Result | Source |
+|---|---|---|---|---|
+| 21 Dec | Linux x86_64, 3.12.3 | `uv run pytest -q` | PASS: 69 passed | log, M1 |
+| 21 Dec | Linux, 3.11.18, new environment from the lock file | full suite | PASS: 69 passed. **Not repeated on 3.11 since**, so the crypto and transfer code has no recorded 3.11 run. | log, M1.1 |
+| 22 Dec | WSL2, 3.12 | `uv run pytest -q` | PASS: 131 passed | log, M2 |
+| 22 Dec | Windows 11, 3.12.16 | `pytest -q` | PASS: 131 passed | log, first Windows run |
+| 22 Dec | WSL2 and Windows 11 | full suite | PASS: 142 passed on each | log, M2.1 |
+| 23 Dec | WSL2, 3.12 | full suite, 4 runs | PASS: 250 passed each time | log, M3 |
+| 23 Dec | Windows 11, 3.12.16 | full suite | PASS: 241 passed, 5 skipped | log, M3 |
+| 23 Dec | WSL2, 3.12 | `uv run pytest -q` (slow test included) | PASS: 262 passed. One CLI test failed once while two 2 GiB benchmarks were running, and passed in every later run. | log, M4 |
+| 23 Dec | Windows 11, 3.12.16 | `python -m pytest -q` (slow test included) | PASS: 250 passed, 8 skipped | status, log M4 |
+| 23 Dec | WSL2 (Ubuntu 24.04), 3.12.14 | `uv run pytest -q -m "not slow and not external"` | PASS: 261 passed, 1 deselected, 27.85 s | documentation pass, commit `0962198` |
+
+**Skipped on Windows:** tests that need Linux features. The real-command tests
+([test_cli_transfer.py](../tests/test_cli_transfer.py)) need pseudo-terminals, and the whole module
+counts as one skip.
+
+**Deselected in the fast suite:** `test_receiver_paused_for_45_s_with_real_timeouts`
+([test_failures.py](../tests/test_failures.py)), marked `slow`. It passed in the full M4 runs.
+
+No test carries the `external` marker yet, so no automated test covers a tunnel or a second device.
+
+## Static checks
+
+| Date (2026) | OS | Command | Result | Source |
+|---|---|---|---|---|
+| 23 Dec | WSL2 | `uv run ruff check .` | PASS | documentation pass, `0962198` |
+| 23 Dec | WSL2 | `uv run ruff format --check .` | PASS: 29 files | documentation pass, `0962198` |
+| 23 Dec | WSL2 | `uv run mypy` | PASS: 15 source files | documentation pass, `0962198` |
+| 23 Dec | WSL2 | `uv run bandit -q -r src/pyvault` | PASS: exit 0 | documentation pass, `0962198` |
+| 23 Dec | WSL2 | `uv run pip-audit` | PASS: no known vulnerabilities (the project itself is not on PyPI, so it is not audited) | status |
+| 23 Dec | Windows 11 | `python -m mypy` | PASS | status |
+
+## Manual and scripted transfers
+
+| Date (2026) | OS | Case | Result | Source |
+|---|---|---|---|---|
+| 21 Dec | WSL2 | `pyvault probe` in relay, direct and auto modes (unencrypted test data) | PASS: PROBE OK | status |
+| 21 Dec | WSL2 | `--public-demo` with a correct secret, then a wrong or missing one | PASS: accepted, then `access_denied` | status |
+| 22 Dec | Windows 11 and WSL2, same PC | Probe: relay and direct in both directions, auto | PASS: PROBE OK | status, log |
+| 22 Dec | Windows 11 and WSL2, same PC | Handshake and one 64 KiB encrypted record over the relay, both directions | PASS (approved by a script) | log |
+| 23 Dec | Windows console and WSL terminal, same PC | `send` / `receive`, relay, 5 MiB, each side as sender | PASS: same codes, same bytes, exit 0 (codes compared by a script) | log, M3 |
+| 23 Dec | Same | Refusal on either side; Ctrl+C on Windows | PASS: nothing saved, both sides stop | log, M3 |
+| 23 Dec | Windows 11 and WSL2, same PC | After M4: relay, 5 MiB, each side as sender | PASS: same SHA-256 (transfer engine with automatic approval) | log, M4 |
+
+### Documentation pass
+
+Date: 23 Dec 2026. OS: WSL2 (Ubuntu 24.04), CPython 3.12.14. The commands ran on pseudo-terminals from
+a clean export of commit `0962198`. A script compared the safety codes and typed the answers, not two
+people. The transfer rows used a 5 MiB random file.
+
+| Command or case | Result | Exit codes |
+|---|---|---|
+| `uv sync --locked`, `uv run pyvault --version` | PASS: `pyvault 0.1.0` | 0 |
+| `uv run pyvault serve`, `send`, `receive --out` (auto) | PASS: `path=direct`, same SHA-256 | 0 and 0 |
+| Same with `--transport relay` | PASS: `path=relay`, saved as `demo (1).bin` | 0 and 0 |
+| Room code used a second time | PASS: `room_unavailable` | 4 |
+| Receiver answers `n` | PASS: both sides stop, nothing saved | 3 and 3 |
+| Ctrl+C on the sender at the safety code question | PASS: nothing saved | sender 130, receiver 3 |
+| No answer to the safety code question for 90 s | PASS: both sides stop | 3 and 3 |
+| Nobody joins the room for 120 s | PASS: `expired` | 4 |
+| `serve --public-demo` on loopback, relay, wrong secret | PASS: `access_denied` | 4 |
+| `serve --public-demo` on loopback, relay, right secret | PASS: file received, secret never printed | 0 and 0 |
+| `probe host` and `probe join` (auto) | PASS: PROBE OK, `path=direct` | 0 and 0 |
+| Missing file | PASS: refused before pairing | 7 |
+| Malformed room code; port already in use; answer sent through a pipe | PASS: refused | 2 |
+| Service not running; server URL in `https://` | PASS: refused | 4 |
+| Three attack tests from [soutenance_fr.md](soutenance_fr.md) | PASS: 3 passed | 0 |
+| Commit `275bb77`: demo parts A to E of [soutenance_fr.md](soutenance_fr.md) again | PASS: same outcomes | as above |
+| Commit `275bb77`: `uv run pytest -q tests/test_security.py` ([test_security.py](../tests/test_security.py)) | PASS: 6 passed | 0 |
+
+## Memory and speed
+
+Limit (NFR4): 50 000 000 bytes of peak RSS per peer. The Python baseline is **included**.
+
+**Linux**, [measure_transfer.py](../benchmarks/measure_transfer.py): an external `psutil` monitor on
+the real commands, 23 Dec 2026, WSL2, CPython 3.12.
+
+| Command arguments | Time | Peak RSS sender / receiver (bytes) | Result |
+|---|---|---|---|
+| `--mib 50 --mode relay` | 0.65 s | 48 099 328 / 48 799 744 | PASS |
+| `--mib 50 --mode direct` | 0.60 s | 47 996 928 / 48 558 080 | PASS |
+| `--mib 500 --mode relay` | 6.16 s | 48 480 256 / 48 857 088 | PASS |
+| `--mib 500 --mode direct` | 8.09 s | 48 496 640 / 48 701 440 | PASS |
+| `--mib 2100 --mode relay` | 45.21 s | 48 488 448 / **49 049 600** | PASS |
+| `--mib 2100 --mode direct` | 46.31 s | 48 173 056 / 48 365 568 | PASS |
+
+Before the M4 fix, a 2 100 MiB direct transfer reached 50 790 400 bytes on the sender: **FAIL**, then
+fixed (log, M4; `test_disk_work_uses_one_thread`).
+
+**Windows 11**, [measure_windows.py](../benchmarks/measure_windows.py), 23 Dec 2026, CPython 3.12.16.
+
+| Command arguments | Time | Peak working set sender / receiver (bytes) | Result |
+|---|---|---|---|
+| `2100 relay` | 33.91 s | 40 423 424 / 40 755 200 | PASS |
+| `2100 direct` | 29.29 s | 40 198 144 / **40 775 680** | PASS |
+
+How to read these numbers:
+
+- They are loopback speeds from single runs, **not network speeds**. The two 2 100 MiB Linux runs
+  shared the disk at the same time.
+- The Linux monitor reads the RSS about every 10 ms, so it can miss a very short peak.
+- On Windows each process reads its own peak. That script calls the transfer engine directly, without
+  the safety code prompt or the progress line, so the two tables are not directly comparable.
+- The benchmarks were not repeated during the documentation pass.
+
+## Not run
+
+| Case | Status | Reason |
+|---|---|---|
+| Two physical computers | NOT RUN | No second computer was available on 22 Dec |
+| Two different networks (NAT, home and campus Wi-Fi) | NOT RUN | Planned for 26 Dec, procedure in [demo.md](demo.md) |
+| WebSocket through a Cloudflare Quick Tunnel | NOT RUN | Needs the owner's go-ahead for each test ([ADR-004](decisions/ADR-004-zero-cost-demo.md)) |
+| Direct transfer over a real LAN | NOT RUN | Needs a second device |
+| Two people comparing the safety codes, each at their own computer | NOT RUN | Recorded transfers were scripted |
+| Clean install from the zip on other machines | NOT RUN | Planned for 28–29 Dec |
+| Current code on Python 3.11 | NOT RUN | Only the 69 tests of 21 Dec ran on 3.11 |
+| Professional security audit | NOT RUN | Not planned. The 22 Dec review is a same-session AI self-review ([security_review.md](security_review.md)). |
+
+<!-- TODO history -->
+<!-- TODO review -->

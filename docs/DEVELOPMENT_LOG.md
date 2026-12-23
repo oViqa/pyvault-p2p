@@ -301,8 +301,10 @@ passed in every later run.
 | 2 100 MiB relay | 45.21 s | 48 488 448 / 49 049 600 B |
 | 2 100 MiB direct | 46.31 s | 48 173 056 / 48 365 568 B |
 
-| 2 100 MiB relay, Windows (`benchmarks/measure_windows.py`) | 33.91 s | 40 423 424 / 40 755 200 B |
-| 2 100 MiB direct, Windows | 29.29 s | 40 198 144 / 40 775 680 B |
+| Windows, after the fixes | Time | Peak working set sender / receiver |
+|---|---|---|
+| 2 100 MiB relay (`benchmarks/measure_windows.py`) | 33.91 s | 40 423 424 / 40 755 200 B |
+| 2 100 MiB direct | 29.29 s | 40 198 144 / 40 775 680 B |
 
 The times are slow because the runs shared the disk. Use the M3 table for speed. The Windows
 script calls the transfer engine directly, without the prompt and the progress line.

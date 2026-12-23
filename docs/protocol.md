@@ -158,15 +158,16 @@ Receiver: `JOINED` → `PATH` → `HS_KEY` → `COMMIT_SENT` → `HS_DONE` (afte
 | SAS_PROMPT | local y/N, peer SAS_CONFIRM may arrive early and is held, no metadata | 90 s | ABORT, close |
 | CONFIRMED (R) | METADATA seq 1 only | 60 s | ABORT, close |
 | RECEIVING | DATA_CHUNK with exact next seq and size, or TRANSFER_DONE after the last chunk | 60 s per frame | delete own `.part`, ABORT |
-| WAIT_RESULT (S) | TRANSFER_RESULT | 180 s (longer than the relay idle timeout, because the last chunks may still be on their way) | report "delivery unconfirmed" |
+| WAIT_RESULT (S) | TRANSFER_RESULT | 180 s (longer than the relay idle timeout, because the last chunks may still be on their way) | report "delivery unconfirmed", also after an ABORT or a damaged result: the file may already be saved |
 | Room | register → waiting (120 s) → paired (consumed) → forwarding (≤ 30 min) | see §5 | remove room, revoke tokens |
 | Relay leg | auth (10 s) → waiting peer (token life) → pumping (idle 120 s) | see §6 | close both legs, drop session |
 
 File rules of the receiver: only a plain file name is accepted (at most 240 UTF-8 bytes, no path
-separators, control or invisible characters, Windows device names), else `REJECTED`. A leading dot
-gets the prefix `_`. A name that exists gets ` (1)`, ` (2)`…
+separators, control, formatting or known blank characters, no three spaces in a row, no Windows
+device names), else `REJECTED`. Look-alike letters cannot be excluded. A leading dot or hyphen gets
+the prefix `_`. A name that exists gets ` (1)`, ` (2)`…
 
 ## 8. CLI exit codes
 
-0 success · 2 usage · 3 declined (SAS refused, EOF, timeout) · 4 connectivity, including a connection
-lost during the session · 5 authentication or protocol violation, or stopped by the other side · 6 integrity · 7 file I/O or safety · 8 delivery unconfirmed · 130 Ctrl+C.
+0 success · 2 usage · 3 declined (SAS refused, EOF, timeout, or `history clear` not confirmed) · 4 connectivity, including a connection
+lost during the session · 5 authentication or protocol violation, or stopped by the other side · 6 integrity · 7 file I/O or safety · 8 delivery unconfirmed · 130 Ctrl+C, SIGTERM or a closed terminal.
