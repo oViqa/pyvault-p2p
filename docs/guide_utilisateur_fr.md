@@ -25,7 +25,7 @@ Remplacez `ADRESSE-DU-DEPOT` par l'adresse du dépôt Git. La dernière commande
 | Système | Ce qui a été testé |
 |---|---|
 | Linux (WSL2, Ubuntu 24.04) | Installation avec `uv sync --locked`, puis les commandes des sections 2 à 4, en direct et par le relais ([résultats](test_results.md)) |
-| Windows 11 | Suite de tests et transferts avec WSL2 sur le même PC. L'installation par `uv` sur un autre PC est **non vérifiée**. |
+| Windows 11 | Installation depuis le zip avec `uv`, suite de tests et transferts avec WSL2, sur le même PC. L'installation sur un autre PC est **non vérifiée**. |
 
 Toutes les commandes suivantes se lancent dans le dossier `pyvault-p2p`.
 

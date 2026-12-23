@@ -36,7 +36,6 @@ authentification vérifiable par les deux personnes ?**
   [cli.py](../src/pyvault/cli.py).
 - Une sonde de connectivité, `pyvault probe`. Elle envoie des données synthétiques **non chiffrées**
   et ne transfère aucun fichier : [diagnostics.py](../src/pyvault/diagnostics.py).
-
 - Un historique local facultatif, désactivé par défaut (`--history`). Il garde l'heure, le sens, le
   résultat, la taille, le type de chemin et la durée. Il ne garde ni nom de fichier, ni empreinte, ni
   code, ni adresse : [history.py](../src/pyvault/history.py),
