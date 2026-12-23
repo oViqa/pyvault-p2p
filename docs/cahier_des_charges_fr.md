@@ -36,8 +36,6 @@ authentification vérifiable par les deux personnes ?**
   [cli.py](../src/pyvault/cli.py).
 - Une sonde de connectivité, `pyvault probe`. Elle envoie des données synthétiques **non chiffrées**
   et ne transfère aucun fichier : [diagnostics.py](../src/pyvault/diagnostics.py).
-- Une interface graphique, seulement si le temps le permet ([plan](implementation_plan.md)). Elle
-  n'existe pas à ce jour.
 
 - Un historique local facultatif, désactivé par défaut (`--history`). Il garde l'heure, le sens, le
   résultat, la taille, le type de chemin et la durée. Il ne garde ni nom de fichier, ni empreinte, ni
@@ -46,6 +44,8 @@ authentification vérifiable par les deux personnes ?**
 
 **Hors périmètre**
 
+- Une interface graphique. Elle était facultative et a été écartée pour ne pas ajouter de risque avant
+  le rendu ([plan](implementation_plan.md)).
 - La reprise d'un transfert interrompu : toute erreur termine la session
   ([peer_transfer.py](../src/pyvault/peer_transfer.py)).
 - Les identités permanentes, l'anonymat et la résistance complète à l'analyse de trafic
@@ -72,7 +72,7 @@ authentification vérifiable par les deux personnes ?**
 | NFR1 | Le rendez-vous reçoit un minimum de métadonnées. Le relais ne stocke rien. | [signaling_server.py](../src/pyvault/signaling_server.py), [relay.py](../src/pyvault/relay.py) | [test_signaling.py](../tests/test_signaling.py) (schéma des messages), [test_relay.py](../tests/test_relay.py) | Vérifié (local) |
 | NFR2 | Une nouvelle paire de clés X25519 par tentative, et une clé dérivée par HKDF pour chaque sens. | [crypto_engine.py](../src/pyvault/crypto_engine.py) | [test_crypto.py](../tests/test_crypto.py) : `test_key_schedule_matches_spec_recomputed_with_stdlib` ; [test_handshake.py](../tests/test_handshake.py) : `test_keys_and_nonces_are_fresh_per_attempt` | Vérifié (local) |
 | NFR3 | AES-256-GCM, nonces uniques, numéro de séquence authentifié sur 8 octets, ordre imposé. | [crypto_engine.py](../src/pyvault/crypto_engine.py) | [test_crypto.py](../tests/test_crypto.py) : `test_record_layout_matches_spec`, `test_replay_and_gap_rejected`, `test_counter_checked_before_decrypting` | Vérifié (local) |
-| NFR4 | Moins de 50 000 000 octets de mémoire résidente (pic RSS) par pair, sans interface graphique. | [benchmarks/](../benchmarks/) | Pire cas mesuré, fichier de 2 100 Mio : 49 049 600 octets (Linux) et 40 775 680 octets (Windows). Voir [test_results.md](test_results.md#memory-and-speed). | Vérifié (local), marge faible sous Linux |
+| NFR4 | Moins de 50 000 000 octets de mémoire résidente (pic RSS) par pair, sans interface graphique. | [benchmarks/](../benchmarks/) | Pire cas mesuré, fichier de 2 100 Mio : 49 061 888 octets (Linux) et 41 988 096 octets (Windows). Voir [test_results.md](test_results.md#memory-and-speed). | Vérifié (local), marge faible sous Linux |
 
 ## 6. Contraintes
 
@@ -133,8 +133,8 @@ et l'historique Git.
 | 22 déc. | Corrections, moteur cryptographique et poignée de main (M2), premier essai sous Windows, auto-revue (M2.1) | Fait |
 | 23 déc. | Transfert de fichiers (M3), cas d'échec et mémoire au-delà de 2 Gio (M4, prévu le 25) | Fait |
 | 26 déc. | Test entre deux réseaux (M5). La sonde était prévue le 22, mais aucun second ordinateur n'était disponible. | À faire, **non vérifié** |
-| 27 déc. | Durcissement et revue de sécurité (M6) | Prévu |
-| 28–29 déc. | Interface graphique si possible, installation propre, archive (M7) | Prévu |
+| 23 déc. | Revues de sécurité, corrections et historique (M6, prévu le 27) | Fait |
+| 23 déc. | Documents en français, installation propre depuis le zip sur ce PC (M7, prévu les 28–29) | Fait. L'archive finale sera refaite après le test du 26. |
 | 30 déc. | Vérification finale et rendu | Prévu |
 
 ## 10. Critères d'acceptation
@@ -154,12 +154,13 @@ et l'historique Git.
 - **Deux ordinateurs physiques, deux réseaux et le tunnel Cloudflare : non vérifiés.** Les essais
   entre Windows et WSL2 ont eu lieu sur un seul PC ([status.md](status.md)).
 - L'adaptation du protocole n'a **pas de preuve de sécurité** (ADR-003).
-- La [revue du 22 décembre](security_review.md) est une auto-revue faite par une IA, qui avait aussi
-  écrit le code. Ce n'est ni une revue indépendante, ni un audit professionnel.
-- La marge mémoire est faible sous Linux : 49,05 Mo pour une limite de 50 Mo.
+- Les [revues de sécurité](security_review.md) ont été faites par une IA : une auto-revue le
+  22 décembre, puis deux revues le 23 décembre par des agents qui n'avaient pas écrit le code. Elles
+  n'ont trouvé aucun problème critique ou élevé. Ce n'est pas un audit professionnel.
+- Un correspondant approuvé mais malveillant peut presque remplir le disque : c'est un risque accepté.
+- La marge mémoire est faible sous Linux : 49,1 Mo pour une limite de 50 Mo.
 - Python ne garantit pas l'effacement des clés en mémoire
   ([crypto_engine.py](../src/pyvault/crypto_engine.py)).
 - Le relais limite une session à 8 Gio, ou à 64 Mio avec `--public-demo`
   ([config.py](../src/pyvault/config.py)).
 
-<!-- TODO review -->

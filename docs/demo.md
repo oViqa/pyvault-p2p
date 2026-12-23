@@ -92,6 +92,19 @@ Then swap: B sends and A receives. The service and the tunnel stay on A.
 * Write down the date and time, the OS of each computer, both network types (for example "A:
   home Wi-Fi, B: campus Wi-Fi"), the two PROBE OK lines, the SENT and RECEIVED lines and the elapsed time. Leave the tunnel
   hostname and the secret out of the notes.
+* Copy this table and fill it in:
+
+  | Item | Computer A | Computer B |
+  |---|---|---|
+  | Date and time | | |
+  | OS and Python version | | |
+  | Network type (home, campus, phone) | | |
+  | PROBE line | | |
+  | Both safety codes identical? Compared how? | | |
+  | File size, A → B, result and time | | |
+  | File size, B → A, result and time | | |
+  | One refusal (`n`): exit codes of both sides | | |
+
 * Stop the tunnel (Ctrl+C in terminal 2), then stop the service (Ctrl+C in terminal 1). The
   tunnel URL stops working immediately.
 

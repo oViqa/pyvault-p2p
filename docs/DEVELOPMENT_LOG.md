@@ -319,12 +319,56 @@ used the transfer engine with automatic approval, not two people at the prompt.
 
 ---
 
+## M6 — Security reviews, fixes, history   (23 Dec 2026, planned 27 Dec)
+
+**Goal:** a review by someone who did not write the code, and the opt-in history.
+
+**Done:** two fresh-context AI reviews (read-only): 3 medium, 13 low and some info findings, no critical
+or high one. All are fixed except one accepted risk; the list is in `docs/security_review.md`. New
+`history.py` and `tests/test_security.py`. The most instructive problem: a client sending empty pings
+without reading the answers froze the whole service.
+
+**A wrong claim corrected:** the documents said the relay cannot see the safety code. It can compute it.
+The design does not depend on hiding it.
+
+**Verification (one computer):**
+
+| Case | Result |
+|---|---|
+| WSL2, CPython 3.12.14: full suite with the slow test | 422 passed; ruff, format, mypy, bandit clean; pip-audit no known vulnerabilities |
+| WSL2, CPython 3.11.18, clean copy: full suite with the slow test | 422 passed |
+| Windows 11, CPython 3.12.16: full suite with the slow test | 397 passed, 13 skipped (Linux only); mypy clean |
+
+| 2 100 MiB transfer | Time | Peak memory sender / receiver |
+|---|---|---|
+| Linux relay | 35.99 s | 48 664 576 / 49 061 888 B |
+| Linux direct | 28.20 s | 48 488 448 / 48 689 152 B |
+| Windows relay | 21.20 s | 40 697 856 / 41 050 112 B |
+| Windows direct | 27.62 s | 40 284 160 / 41 988 096 B |
+
+With `--history`, a Linux peer needs up to about 0.5 MB more: 49 377 280 B at worst (500 MiB relay).
+
+---
+
+## M7 — Release candidate   (23 Dec 2026, planned 28–29 Dec)
+
+**Done:** French documents (`cahier_des_charges_fr.md`, `soutenance_fr.md`, `guide_utilisateur_fr.md`),
+`test_results.md`, clean install from the zip. No GUI: it was optional and adds risk.
+
+**Verification:** from the zip alone, `uv sync --locked` and `pyvault --version` work on WSL2 and Windows.
+In the fresh Windows install 396 tests passed and 13 were skipped (slow test left out). A 5 MiB file
+with an Arabic name went Windows <-> WSL2 over the relay in both directions with the same SHA-256
+(transfer engine with automatic approval, not two people).
+
+**Not proven:** two physical computers, two networks, a tunnel. The final archive is made after that test.
+
+---
+
 ## Upcoming milestones (from `docs/implementation_plan.md`, not done yet)
 
 | Milestone | Date | Content | Exit evidence |
 |---|---|---|---|
 | M1.2 two-network probe | 22 Dec | Hiba runs `docs/demo.md` across two networks | two PROBE OK lines recorded here |
 | M5 real networks | 26 Dec | two networks, both directions, Windows ↔ Linux | redacted evidence |
-| M6 hardening | 27 Dec | security review, SQLite history | benchmarks, `docs/security_review.md` |
-| M7 release | 28–29 Dec | GUI if feasible, French docs, clean install, archive + SHA-256 | release candidate |
+| M7 final archive | after 26 Dec | results of M5, new zip + SHA-256 | final zip |
 | Submission | 30 Dec | final checklist | — |

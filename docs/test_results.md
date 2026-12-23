@@ -1,8 +1,8 @@
 # Test results
 
 Results recorded in [status.md](status.md) and [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md), or produced
-during the documentation pass of 23 Dec 2026. They are for commit `0962198` or earlier, except the
-last two rows of the documentation pass. Later commits need their own full runs. Nothing here is estimated.
+during the documentation pass of 23 Dec 2026. The rows marked "M6" or "M7" are for the code after the security reviews; the others are for older
+commits. Nothing here is estimated.
 
 **All of these results come from one computer** (Windows 11 and its WSL2). See [Not run](#not-run).
 
@@ -13,7 +13,7 @@ Values: PASS, FAIL, BLOCKED, NOT RUN.
 | Date (2026) | OS, Python | Command | Result | Source |
 |---|---|---|---|---|
 | 21 Dec | Linux x86_64, 3.12.3 | `uv run pytest -q` | PASS: 69 passed | log, M1 |
-| 21 Dec | Linux, 3.11.18, new environment from the lock file | full suite | PASS: 69 passed. **Not repeated on 3.11 since**, so the crypto and transfer code has no recorded 3.11 run. | log, M1.1 |
+| 21 Dec | Linux, 3.11.18, new environment from the lock file | full suite | PASS: 69 passed. Repeated on 23 Dec, see below. | log, M1.1 |
 | 22 Dec | WSL2, 3.12 | `uv run pytest -q` | PASS: 131 passed | log, M2 |
 | 22 Dec | Windows 11, 3.12.16 | `pytest -q` | PASS: 131 passed | log, first Windows run |
 | 22 Dec | WSL2 and Windows 11 | full suite | PASS: 142 passed on each | log, M2.1 |
@@ -22,6 +22,11 @@ Values: PASS, FAIL, BLOCKED, NOT RUN.
 | 23 Dec | WSL2, 3.12 | `uv run pytest -q` (slow test included) | PASS: 262 passed. One CLI test failed once while two 2 GiB benchmarks were running, and passed in every later run. | log, M4 |
 | 23 Dec | Windows 11, 3.12.16 | `python -m pytest -q` (slow test included) | PASS: 250 passed, 8 skipped | status, log M4 |
 | 23 Dec | WSL2 (Ubuntu 24.04), 3.12.14 | `uv run pytest -q -m "not slow and not external"` | PASS: 261 passed, 1 deselected, 27.85 s | documentation pass, commit `0962198` |
+| 23 Dec | WSL2, 3.11.18, clean copy | `uv run -p 3.11 pytest -q -m "not slow and not external"` | PASS: 345 passed (after the file and command fixes, before the network fixes) | log, M6 |
+| 23 Dec | WSL2, 3.12.14 | `uv run pytest -q` (slow test included) | PASS: 422 passed | log, M6 |
+| 23 Dec | WSL2, 3.11.18, clean copy, final code | `uv run -p 3.11 pytest -q` (slow test included) | PASS: 422 passed | log, M6 |
+| 23 Dec | Windows 11, 3.12.16 | `python -m pytest -q` (slow test included) | PASS: 397 passed, 13 skipped | log, M6 |
+| 23 Dec | Windows 11, fresh install from the zip | `python -m pytest -q -m "not slow"` | PASS: 396 passed, 13 skipped | log, M7 |
 
 **Skipped on Windows:** tests that need Linux features. The real-command tests
 ([test_cli_transfer.py](../tests/test_cli_transfer.py)) need pseudo-terminals, and the whole module
@@ -54,6 +59,8 @@ No test carries the `external` marker yet, so no automated test covers a tunnel 
 | 23 Dec | Windows console and WSL terminal, same PC | `send` / `receive`, relay, 5 MiB, each side as sender | PASS: same codes, same bytes, exit 0 (codes compared by a script) | log, M3 |
 | 23 Dec | Same | Refusal on either side; Ctrl+C on Windows | PASS: nothing saved, both sides stop | log, M3 |
 | 23 Dec | Windows 11 and WSL2, same PC | After M4: relay, 5 MiB, each side as sender | PASS: same SHA-256 (transfer engine with automatic approval) | log, M4 |
+| 23 Dec | Fresh installs from the zip, Windows 11 and WSL2, same PC | Relay, 5 MiB, Arabic file name, each side as sender | PASS: same SHA-256 (automatic approval) | log, M7 |
+| 23 Dec | Windows 11 | `pyvault history list` and `clear` | PASS | M6 |
 
 ### Documentation pass
 
@@ -107,6 +114,18 @@ fixed (log, M4; `test_disk_work_uses_one_thread`).
 | `2100 relay` | 33.91 s | 40 423 424 / 40 755 200 | PASS |
 | `2100 direct` | 29.29 s | 40 198 144 / **40 775 680** | PASS |
 
+**After the security fixes (M6)**, same scripts, 23 Dec 2026:
+
+| System, arguments | Time | Peak sender / receiver (bytes) | Result |
+|---|---|---|---|
+| Linux, `--mib 2100 --mode relay` | 35.99 s | 48 664 576 / **49 061 888** | PASS |
+| Linux, `--mib 2100 --mode direct` | 28.20 s | 48 488 448 / 48 689 152 | PASS |
+| Windows, `2100 relay` | 21.20 s | 40 697 856 / 41 050 112 | PASS |
+| Windows, `2100 direct` | 27.62 s | 40 284 160 / **41 988 096** | PASS |
+
+With `--history` on Linux, the worst peak was 49 377 280 bytes (500 MiB, relay): PASS, about 0.6 MB below
+the limit.
+
 How to read these numbers:
 
 - They are loopback speeds from single runs, **not network speeds**. The two 2 100 MiB Linux runs
@@ -125,9 +144,5 @@ How to read these numbers:
 | WebSocket through a Cloudflare Quick Tunnel | NOT RUN | Needs the owner's go-ahead for each test ([ADR-004](decisions/ADR-004-zero-cost-demo.md)) |
 | Direct transfer over a real LAN | NOT RUN | Needs a second device |
 | Two people comparing the safety codes, each at their own computer | NOT RUN | Recorded transfers were scripted |
-| Clean install from the zip on other machines | NOT RUN | Planned for 28–29 Dec |
-| Current code on Python 3.11 | NOT RUN | Only the 69 tests of 21 Dec ran on 3.11 |
-| Professional security audit | NOT RUN | Not planned. The 22 Dec review is a same-session AI self-review ([security_review.md](security_review.md)). |
-
-<!-- TODO history -->
-<!-- TODO review -->
+| Clean install from the zip on another machine | NOT RUN | Done only on this PC (WSL2 and Windows) |
+| Professional security audit | NOT RUN | Not planned. All three reviews were made by an AI ([security_review.md](security_review.md)). |

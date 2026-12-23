@@ -6,8 +6,6 @@
 > ordinateur. Le test entre deux réseaux est **non vérifié**. Le projet n'a pas eu d'audit
 > professionnel.
 
-<!-- TODO review -->
-
 ## 1. Plan de la présentation
 
 Durée supposée : 15 minutes, puis les questions. Adaptez-la à la durée fixée par le jury.
@@ -19,7 +17,7 @@ Durée supposée : 15 minutes, puis les questions. Adaptez-la à la durée fixé
 | 3:00 – 6:30 | Protocole | Échange de clés, engagement, code à six chiffres, chiffrement |
 | 6:30 – 10:30 | Démonstration locale | Transfert, relais, refus, attaques bloquées |
 | 10:30 – 12:30 | Résultats | Tests, mémoire mesurée |
-| 12:30 – 14:00 | Limites | Deux réseaux non vérifiés, pas de preuve, auto-revue |
+| 12:30 – 14:00 | Limites | Deux réseaux non vérifiés, pas de preuve, revues par une IA |
 | 14:00 – 15:00 | Conclusion | Ce que j'ai appris, ce qui reste à faire |
 
 ## 2. Expliquer le protocole simplement
@@ -258,8 +256,8 @@ reçues. Le fichier n'est pas relu sur le disque.
 La limite est de 50 000 000 octets par pair. Sous Linux, un programme externe lit la mémoire
 résidente (RSS) des vrais processus avec `psutil`, environ toutes les 10 ms
 ([measure_transfer.py](../benchmarks/measure_transfer.py)). Je ne soustrais pas la mémoire de départ
-de Python. Pire cas, avec un fichier de 2 100 Mio : **49 049 600 octets**, donc une marge d'environ
-1 Mo. Sous Windows, chaque processus lit lui-même son pic : **40 775 680 octets**. Ce script Windows
+de Python. Pire cas, avec un fichier de 2 100 Mio : **49 061 888 octets**, donc une marge d'environ
+1 Mo. Sous Windows, chaque processus lit lui-même son pic : **41 988 096 octets**. Ce script Windows
 appelle le moteur directement, sans la question du SAS. Limite : sous Linux, un pic très bref entre
 deux lectures peut échapper à la mesure.
 
@@ -275,19 +273,26 @@ données vont dans un fichier `.part` privé. Un fichier existant n'est jamais r
 (`test_hostile_names_are_rejected`, `test_publish_never_overwrites`). En revanche, le contenu peut être
 dangereux. PyVault ne l'ouvre pas, mais il ne l'analyse pas non plus.
 
-<!-- TODO review -->
-
 **17. Qu'est-ce qui n'est pas vérifié ?**
 Deux ordinateurs physiques, deux réseaux et le tunnel Cloudflare. L'essai Windows–WSL2 s'est fait sur
 un seul PC. Il n'y a pas de preuve formelle du protocole, ni d'audit professionnel. La liste est dans
 [test_results.md](test_results.md#not-run).
 
 **18. Avez-vous utilisé une IA ?**
-Oui, et le dépôt le dit. Claude Code a écrit du code et a fait l'auto-revue du 22 décembre
-([security_review.md](security_review.md)). Cette revue a trouvé sept problèmes, tous corrigés et
-testés. Ce n'est pas une revue indépendante, puisque la même IA avait écrit le code.
+Oui, et le dépôt le dit. Claude Code a écrit du code, des tests et des documents. Il a aussi fait les
+revues de sécurité ([security_review.md](security_review.md)) : une auto-revue le 22 décembre, puis
+deux revues le 23 décembre par des agents qui n'avaient pas écrit le code. Elles n'ont trouvé aucun
+problème critique ou élevé. Les problèmes trouvés sont corrigés et testés, sauf un risque accepté : un
+correspondant approuvé peut presque remplir le disque. Cela reste une IA, pas un auditeur extérieur.
 
-**19. Que feriez-vous ensuite ?**
+**19. Quel problème de sécurité vous a le plus appris ?**
+Un client pouvait envoyer beaucoup de messages « ping » sans jamais lire les réponses. Le service
+gardait ces réponses en mémoire. Avec des pings vides, il se bloquait complètement. Maintenant, une
+connexion avec plus de 262 260 octets non lus est coupée
+(`test_ping_flood_cannot_grow_the_write_buffer`, [test_signaling.py](../tests/test_signaling.py)). Leçon :
+il faut aussi borner ce que la bibliothèque fait à ma place.
+
+**20. Que feriez-vous ensuite ?**
 D'abord le test entre deux réseaux. Ensuite une revue par une personne extérieure. Enfin, plus de
 marge sur la mémoire.
 
@@ -298,7 +303,7 @@ marge sur la mémoire.
 | « C'est inviolable. » | « Voici les attaquants que j'ai considérés, et les limites. » |
 | « Ça marche entre deux réseaux. » | « Le relais marche en local. Deux réseaux : non vérifié. » |
 | « L'attaquant a une chance sur un million. » | « Le code a un million de valeurs. Je n'ai pas de borne prouvée. » |
-| « Le projet a été audité. » | « Il a eu une auto-revue par une IA. Ce n'est pas un audit professionnel. » |
+| « Le projet a été audité. » | « Il a été relu par une IA. Ce n'est pas un audit professionnel. » |
 | « Le serveur ne sait rien. » | « Il voit des métadonnées, mais ni les clés ni le contenu. » |
 
 ## 7. L'historique, si le jury pose la question

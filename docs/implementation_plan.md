@@ -9,6 +9,7 @@
 | 3 | 23 Dec ✓ | file_manager streaming, digest, safe publication, peer_transfer, CLI send/receive, first RSS | 0/1/65 535/65 536/65 537/50 MB tests |
 | 4 | 23 Dec ✓ (planned 25 Dec) | end-to-end over relay, timeouts, Ctrl+C, exit codes | test_failures, test_transfer, test_cli |
 | 5b | 26 Dec | real two-network transfer, both directions, Windows ↔ Linux | redacted evidence |
-| 6 | 27 Dec | >2 GiB, security review, SQLite history | benchmarks, docs/security_review.md |
-| 7 | 28–29 Dec | GUI if feasible, French docs, clean install, archive + SHA-256 | release candidate |
+| 6 | 23 Dec ✓ (planned 27 Dec) | >2 GiB, two fresh-context AI security reviews and fixes, SQLite history | benchmarks, docs/security_review.md |
+| 7a | 23 Dec ✓ (planned 28–29 Dec) | French docs, clean install from the zip (Linux and Windows on one PC), release candidate. The optional GUI is dropped: more risk than value before the deadline. | test_results |
+| 7b | after 26 Dec | record the two-network results, final archive + SHA-256 | final zip |
 | — | 30 Dec | submission check only | checklist |
