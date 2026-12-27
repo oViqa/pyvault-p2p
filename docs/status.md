@@ -1,6 +1,6 @@
 # Status and handoff
 
-Updated: 23 Dec 2026. Everything that can be done on one computer is done. The two-network test is not.
+Updated: 27 Dec 2026. Everything that can be done on one computer is done. The two-network test is not.
 
 **Last passing commands (23 Dec 2026, one PC; details in [test_results.md](test_results.md)):**
 - Linux (WSL2): `uv run pytest -q`: 422 passed on CPython 3.12.14 and on 3.11.18.
@@ -11,10 +11,13 @@ Updated: 23 Dec 2026. Everything that can be done on one computer is done. The t
 - Install from the zip alone, and a transfer Windows <-> WSL2 in both directions: OK. **This is not the
   two-network test.**
 
+**Checked again on 27 Dec 2026** (Linux, WSL2, commit `ef957f4`): 421 fast tests and 1 slow test passed; ruff, mypy and
+bandit clean; `pip-audit`: no known vulnerabilities. Windows and the benchmarks were not rerun.
+
 **Done:** protocol, handshake, relay, transfer, failure cases, opt-in history, three AI security reviews
 with fixes, French documents, release candidate. The optional GUI is dropped.
 
-**Next task (26 Dec, needs Hiba and a second computer on another network):**
+**Next task (planned for 26 Dec, no result recorded yet; needs Hiba and a second computer on another network):**
 1. Follow [demo.md](demo.md) and fill in its table.
 2. Copy the results into `test_results.md`, `DEVELOPMENT_LOG.md` (M5), `requirements.md`, `README.md` and
    the French documents, which all say "non vérifié" today.
