@@ -4,9 +4,9 @@ Updated: 1 Jan 2027. The website works on one computer (branch `web-client`). Th
 before it is tagged `v0.1.0-cli`.
 
 **Website** ([web_guide.md](web_guide.md), [ADR-005](decisions/ADR-005-web-client.md)): last passing commands on
-1 Jan 2027, Linux (WSL2): `pytest` 466 passed (in parallel parts), `node --test tests/web/*.test.mjs` 18 passed,
-ruff, mypy, bandit and pip-audit clean. Chrome only. Next: two computers through the tunnel
-(`scripts/web_demo.sh tunnel`, with Hiba's go-ahead), then Firefox. There is no permanent hosting.
+1 Jan 2027, Linux (WSL2): `pytest` 466 passed on 3.12 and 3.11 (in parallel parts), `node --test tests/web/*.test.mjs` 18 passed,
+ruff, mypy, bandit and pip-audit clean. Chrome only. Hiba reported that it works on this computer; the recorded transfers were
+all scripted. The test between two computers was skipped by decision of Hiba, so `scripts/web_demo.sh tunnel` has never been run. No permanent hosting.
 
 **Last passing commands (23 Dec 2026, one PC; details in [test_results.md](test_results.md)):**
 - Linux (WSL2): `uv run pytest -q`: 422 passed on CPython 3.12.14 and on 3.11.18.

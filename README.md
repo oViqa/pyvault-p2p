@@ -1,12 +1,13 @@
 # PyVaultP2P
 
 **Send one file between two computers, end-to-end encrypted, over a direct connection or a live
-relay that stores nothing.** Written in Python with `asyncio`, `websockets` and `cryptography`.
+relay that stores nothing.** Written in Python with `asyncio`, `websockets` and `cryptography`,
+with an optional website in plain JavaScript.
 
 > **Academic prototype, not production software.**
 > Status (1 Jan 2027): encrypted file transfer with `pyvault send` and `pyvault receive` works on one
 > computer and, through the relay, **between two computers on two networks** (5 MiB files, both
-> directions). 422 automated tests pass. See [What works today](#what-works-today).
+> directions). The website works on one computer in Chrome. 466 automated tests pass. See [What works today](#what-works-today).
 
 ---
 
@@ -177,7 +178,7 @@ safety code question counts as "no": 3).
 | `cannot reach rendezvous service` | `pyvault serve` isn't running, or the address is wrong |
 | `server URL must start with ws:// or wss://` | Use `wss://` instead of `https://` |
 | `cannot listen on ... address already in use` | Another `pyvault serve` is running: `pkill -f "pyvault serve"` |
-| Browser shows `not found` at `http://127.0.0.1:8765/` | Normal: it's a WebSocket service. Try `/healthz` |
+| Browser shows `not found` at `http://127.0.0.1:8765/` | Normal without `--web`: it's a WebSocket service. Start the website with `scripts/web_demo.sh` |
 
 ## Development
 
@@ -207,6 +208,9 @@ src/pyvault/
   transport.py         direct TCP and relay transports, path selection
   diagnostics.py       connectivity probe (unencrypted)
   cli.py               the `pyvault` command
+  web_files.py, web/   the website: page, styles, JavaScript client
+  stats.py             anonymous session statistics in MongoDB
+scripts/               start the website and a local MongoDB
 tests/                 unit tests, whole transfers, and the real commands on pseudo-terminals
 benchmarks/            peak memory and speed of real processes
 docs/                  design, protocol, threat model, decisions, guides
@@ -219,6 +223,7 @@ docs/                  design, protocol, threat model, decisions, guides
 | [docs/CODE_WALKTHROUGH.md](docs/CODE_WALKTHROUGH.md) | **Start here:** beginner-friendly, file-by-file explanation of the code |
 | [docs/DEVELOPMENT_LOG.md](docs/DEVELOPMENT_LOG.md) | What was built, when, why, and how it was verified |
 | [docs/architecture.md](docs/architecture.md) | Components, trust boundaries, sequence diagrams |
+| [docs/web_guide.md](docs/web_guide.md) | The website: run it, what it stores, its limits |
 | [docs/protocol.md](docs/protocol.md) | Wire protocol v2 specification |
 | [docs/threat_model.md](docs/threat_model.md) | Attackers, assets and mitigations |
 | [docs/decisions/](docs/decisions/) | Architecture decision records |

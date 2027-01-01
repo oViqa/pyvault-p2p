@@ -30,6 +30,20 @@ All these modules exist and are tested on one computer. The relay path was also 
 networks ([test_results.md](test_results.md#two-network-test)). `pyvault send` and `pyvault receive` use
 them.
 
+**Website (1 Jan 2027).** With `serve --web`, the same process also serves the page in `web/`. A browser then
+takes the place of a sender or receiver process: its modules in `web/js/` speak the same JSON and the same v2
+frames, always through `/relay`. With `--stats`, `stats.py` writes one anonymous document per relay session to
+MongoDB. Decisions: [ADR-005](decisions/ADR-005-web-client.md).
+
+```mermaid
+flowchart LR
+  B["Browser: web/js"] <-->|JSON pairing only| SIG["/signal"]
+  B <-->|v2 frames| REL["/relay"]
+  P["Browser or command line"] <-->|JSON pairing only| SIG
+  P <-->|v2 frames| REL
+  REL -->|"day, outcome, size range, seconds"| DB[(MongoDB)]
+```
+
 ## Trust boundaries
 
 ```mermaid

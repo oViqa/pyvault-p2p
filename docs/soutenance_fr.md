@@ -4,6 +4,7 @@
 
 > **À dire clairement au jury :** c'est un prototype académique. Le transfert a été testé sur un seul
 > ordinateur, puis entre deux ordinateurs sur deux réseaux, par le relais, avec des fichiers de 5 Mio.
+> Le site web a été testé dans Chrome, sur un seul ordinateur.
 > La connexion directe entre deux ordinateurs est **non vérifiée**. Le projet n'a pas eu d'audit
 > professionnel.
 
@@ -16,7 +17,7 @@ Durée supposée : 15 minutes, puis les questions. Adaptez-la à la durée fixé
 | 0:00 – 1:30 | Problème | « Envoyer un fichier par un réseau en qui je n'ai pas confiance. » |
 | 1:30 – 3:00 | Architecture | Un rendez-vous, une connexion directe, sinon un relais qui ne stocke rien |
 | 3:00 – 6:30 | Protocole | Échange de clés, engagement, code à six chiffres, chiffrement |
-| 6:30 – 10:30 | Démonstration locale | Transfert, relais, refus, attaques bloquées |
+| 6:30 – 10:30 | Démonstration locale | Site web, puis en ligne de commande : transfert, relais, refus, attaques bloquées. Coupez C ou D si le temps manque. |
 | 10:30 – 12:30 | Résultats | Tests, mémoire mesurée |
 | 12:30 – 14:00 | Limites | Connexion directe entre deux ordinateurs non vérifiée, pas de preuve, revues par une IA |
 | 14:00 – 15:00 | Conclusion | Ce que j'ai appris, ce qui reste à faire |
@@ -161,6 +162,17 @@ manquante.
 
 Pour finir, Ctrl+C dans le terminal 1. Le message `cancelled` est normal.
 
+### F. Le site web (1 min 30), à montrer en premier
+
+Avant la soutenance, lancez `scripts/web_demo.sh` et ouvrez <http://localhost:8765/> dans deux fenêtres
+Chrome côte à côte. Le site utilise le port 8765 : pour les parties A à E, arrêtez-le d'abord avec Ctrl+C.
+
+1. Fenêtre 1 : glissez `demo.bin`, puis créez le salon. Fenêtre 2 : « Receive », puis tapez le code.
+2. Lisez les deux codes de sécurité à voix haute et approuvez des deux côtés.
+3. Montrez le fichier vérifié, puis les statistiques sur la page d'accueil.
+
+*À dire :* « Le navigateur chiffre lui-même. Le service ne voit que des trames chiffrées. »
+
 ### Si quelque chose échoue
 
 | Problème | Solution |
@@ -297,6 +309,16 @@ il faut aussi borner ce que la bibliothèque fait à ma place.
 **20. Que feriez-vous ensuite ?**
 D'abord un test de la connexion directe entre deux ordinateurs. Ensuite une revue par une personne
 extérieure. Enfin, plus de marge sur la mémoire.
+
+**21. Peut-on faire confiance au site web ?**
+Seulement autant qu'à son hébergeur : il fournit le code à chaque visite et pourrait le modifier. Le code de
+sécurité détecte un intrus au milieu, pas une page malhonnête. Sur mon ordinateur, l'hébergeur, c'est moi.
+Pour un fichier sensible, la ligne de commande est préférable ([threat_model.md](threat_model.md)).
+
+**22. Pourquoi MongoDB, et que contient-il ?**
+Quatre informations par session du relais : le jour, l'issue, une tranche de taille et la durée. Ni nom, ni
+adresse, ni code. La base refuse tout autre champ et efface après 90 jours. « finished » ne veut pas dire
+« vérifié » : le résultat est chiffré, le service ne peut pas le lire.
 
 ## 6. Phrases à éviter
 

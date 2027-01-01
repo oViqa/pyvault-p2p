@@ -129,6 +129,12 @@ The procedure is in [demo.md](demo.md). It uses a free temporary Cloudflare tunn
 and files of at most 50 MB. It was run on
 1 January 2027 with 5 MiB files, in both directions.
 
+### With the website
+
+`scripts/web_demo.sh` starts MongoDB and the website on <http://localhost:8765/>. Open it in two Chrome
+windows: "Send a file" in one, "Receive" in the other. Compare the safety code, then approve on both
+sides. Limit: 50 MiB. Setup and details: [web_guide.md](web_guide.md).
+
 ## 7. Exit codes
 
 To read the code: `echo $?` on Linux, `$LASTEXITCODE` in PowerShell. Source:

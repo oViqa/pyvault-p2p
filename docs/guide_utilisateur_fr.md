@@ -128,6 +128,12 @@ La procédure est dans [demo.md](demo.md). Elle utilise un tunnel Cloudflare tem
 un secret d'accès, et des fichiers de 50 Mo au plus. Elle a été
 exécutée le 1er janvier 2027 avec des fichiers de 5 Mio, dans les deux sens.
 
+### Avec le site web
+
+`scripts/web_demo.sh` démarre MongoDB et le site sur <http://localhost:8765/>. Ouvrez-le dans deux
+fenêtres Chrome : « Send a file » dans l'une, « Receive » dans l'autre. Comparez le code de sécurité, puis
+approuvez des deux côtés. Limite : 50 Mio. Installation et détails : [web_guide.md](web_guide.md).
+
 ## 7. Codes de sortie
 
 Pour lire le code : `echo $?` sous Linux, `$LASTEXITCODE` dans PowerShell. Source :

@@ -174,6 +174,7 @@ branch `web-client`.
 | Check | Result |
 |---|---|
 | All Python tests, run in four parallel parts (slow test, browser and MongoDB tests included) | PASS: 466 (26 + 24 + 355 + 61) |
+| The same on CPython 3.11.18, from a clean copy of the archive (commit `59825a9`) | PASS: 466 (26 + 24 + 416) |
 | JavaScript tests, `node --test tests/web/*.test.mjs` | PASS: 18 |
 | ruff check, ruff format, mypy, bandit, pip-audit | PASS (the project itself is not on PyPI, so it is not audited) |
 | Chrome to Chrome: 0, 1, 65 535, 65 536, 65 537 bytes, 5 and 50 MiB | PASS: equal codes, equal SHA-256 of the saved file |
@@ -194,7 +195,7 @@ user may not change collection rules. The tests now use the same restricted user
 | Case | Status | Reason |
 |---|---|---|
 | Website in Firefox, Safari, on a real phone, or with a screen reader | NOT RUN | Only Chrome on this computer |
-| Website between two computers, or through a tunnel | NOT RUN | Needs Hiba and the second computer |
+| Website between two computers, or through a tunnel | NOT RUN | Skipped by decision of Hiba, 1 Jan 2027 |
 | Direct transfer over a real LAN | NOT RUN | The two computers were on different networks |
 | Native Windows between two computers | NOT RUN | Both peers of the two-network test ran Linux |
 | Large files between two networks | NOT RUN | Only 5 MiB was tried; `--public-demo` stops a session at 64 MiB |

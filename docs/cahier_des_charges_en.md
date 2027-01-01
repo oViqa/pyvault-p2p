@@ -2,7 +2,7 @@
 
 English translation of [cahier_des_charges_fr.md](cahier_des_charges_fr.md).
 
-Status on 23 December 2026. Academic cybersecurity project (ENSA), due on 30 December 2026.
+Status on 1 January 2027. Academic cybersecurity project (ENSA). Website due on 1 January 2027.
 
 > Academic prototype. It has not had a professional security audit.
 
@@ -42,11 +42,15 @@ both people can verify?**
   path type and duration. It keeps no file name, digest, code or address:
   [history.py](../src/pyvault/history.py), `test_history_holds_nothing_private`
   ([test_cli_transfer.py](../tests/test_cli_transfer.py)).
+- A website, `pyvault serve --web`: browser to browser, or browser with the command line, with the same
+  protocol v2, up to 50 MiB: [web_guide.md](web_guide.md), [ADR-005](decisions/ADR-005-web-client.md).
+- Optional anonymous statistics in MongoDB (`--stats`): day, outcome, size range and duration of relay
+  sessions, for 90 days: [stats.py](../src/pyvault/stats.py).
 
 **Out of scope**
 
-- A graphical interface. It was optional and was dropped to avoid adding risk before the submission
-  ([plan](implementation_plan.md)).
+- A desktop application. It was optional and was dropped; the website replaces it.
+- Permanent hosting of the website, and user accounts.
 - Resuming an interrupted transfer: any error ends the session
   ([peer_transfer.py](../src/pyvault/peer_transfer.py)).
 - Permanent identities, anonymity and full resistance to traffic analysis
@@ -65,6 +69,9 @@ both people can verify?**
 | FR3 | The safety codes (SAS) match and both people approve before any metadata is sent. | [handshake.py](../src/pyvault/handshake.py), [peer_transfer.py](../src/pyvault/peer_transfer.py) | [test_handshake.py](../tests/test_handshake.py): `test_nothing_but_confirmation_before_approval`, `test_one_refusal_declines_both`; [test_transfer.py](../tests/test_transfer.py): `test_refused_code_reveals_nothing` | Verified (local) |
 | FR4 | The file is split into chunks of 65,536 bytes, the last chunk is bounded, and the rate adapts to the receiver (backpressure). | [protocol.py](../src/pyvault/protocol.py), [transport.py](../src/pyvault/transport.py) | [test_protocol.py](../tests/test_protocol.py): `test_full_chunk_sizes_match_spec`; [test_transfer.py](../tests/test_transfer.py): `test_edge_sizes`, `test_50_mb` | Verified (local) |
 | FR5 | Both sides compute the SHA-256 as the data flows. The file is verified before it is published. | [file_manager.py](../src/pyvault/file_manager.py), [peer_transfer.py](../src/pyvault/peer_transfer.py) | [test_transfer.py](../tests/test_transfer.py): `test_wrong_digest_or_size`; [test_file_manager.py](../tests/test_file_manager.py) | Verified (local) |
+| WEB1 | The browser is compatible with protocol v2, in both directions. | [web/js](../src/pyvault/web/js/) | [test_browser_interop.py](../tests/test_browser_interop.py) | Verified (local, Chrome) |
+| WEB2 | In the browser too: two approvals before the metadata, and "Save" only after the SHA-256 check. | [web/js](../src/pyvault/web/js/) | [exchange.test.mjs](../tests/web/exchange.test.mjs) | Verified (local, Chrome) |
+| WEB3 | Statistics are anonymous, and a MongoDB outage stops no transfer. | [stats.py](../src/pyvault/stats.py) | [test_stats.py](../tests/test_stats.py) | Verified (local) |
 
 ## 5. Non-functional requirements
 
@@ -78,8 +85,8 @@ both people can verify?**
 ## 6. Constraints
 
 - **Budget: 0 MAD.** No VPS, domain name, Docker, paid API or free trial ([costs.md](costs.md)).
-- **Deadline: 30 December 2026.**
-- **Language:** Python 3.11 or later ([pyproject.toml](../pyproject.toml)).
+- **Deadline:** 30 December 2026 for the command line, 1 January 2027 for the website.
+- **Language:** Python 3.11 or later ([pyproject.toml](../pyproject.toml)), and JavaScript without a framework for the website.
 - **Cryptography:** only the primitives of the `cryptography` library, no home-made algorithm
   ([crypto_engine.py](../src/pyvault/crypto_engine.py)).
 - **No weaker mode:** no unencrypted sending, no option to skip the verification
@@ -106,6 +113,7 @@ encrypted frames. Diagrams: [architecture.md](architecture.md). Frame format:
 | [ADR-002](decisions/ADR-002-wire-v2.md): protocol v2 | the original five-frame format | The original format had no commitment and no version, and numbered only the data. |
 | [ADR-003](decisions/ADR-003-sas-authentication.md): a short code compared by the two people, adapted from Bluetooth Numeric Comparison | truncated fingerprint of the ECDH exchange; PAKE; ZRTP-style commitment | With a simple fingerprint, an active attacker can search for a collision. A PAKE needs a shared password, and `cryptography` does not provide one. The ADR also compares ZRTP, without recording a reason for rejecting it. |
 | [ADR-004](decisions/ADR-004-zero-cost-demo.md): temporary Cloudflare tunnel for the demonstration | paid hosting | Zero budget. Fallback: a local demonstration. |
+| [ADR-005](decisions/ADR-005-web-client.md): the browser encrypts by itself, MongoDB for statistics | encryption by the server; a framework or third-party script | Encryption by the server would no longer be end-to-end. |
 
 ## 8. Threat model (summary)
 
@@ -120,6 +128,7 @@ the rendezvous, the relay and the tunnel are **not** trusted.
 | Malicious relay or tunnel | End-to-end encryption | Denial of service, traffic analysis. |
 | Someone who guesses the room code | One-time code, 120 s, rate limiting, then the SAS | Can take the receiver's place, but still needs the sender's approval. |
 | Malicious authenticated peer | Strict validation of the name, sizes and order | Can send a dangerous but well-formed file. |
+| Host of the web page, or a tunnel that carries it | None for a hosted page. On your own computer, you are the host. | **It can change the page's code and read the file.** Comparing the codes does not detect it. |
 
 ## 9. Actual schedule
 
@@ -135,7 +144,7 @@ the Git history.
 | 23 Dec | Security reviews, fixes and history (M6, planned for the 27th) | Done |
 | 23 Dec | French documents, clean install from the zip on this PC (M7, planned for the 28th–29th) | Done. The final archive is rebuilt after the two-network test. |
 | 26 Dec | Test between two networks (M5). The probe was planned for the 22nd, but no second computer was available. | Done on 1 January 2027, through the relay |
-| 30 Dec | Final check and submission | Planned |
+| 1 Jan | Website, MongoDB, tests in Chrome, archive with the website | Done, on one computer |
 
 ## 10. Acceptance criteria
 
@@ -148,9 +157,12 @@ the Git history.
 | A full man in the middle produces two different codes | FR3 | `test_full_mitm_gives_different_safety_codes` | PASS |
 | Peak memory stays below 50,000,000 bytes | NFR4 | [test_results.md](test_results.md#memory-and-speed) | PASS (local) |
 | Transfer between two computers and two networks | FR2 | [test_results.md](test_results.md#two-network-test), procedure: [demo.md](demo.md) | PASS on 1 January 2027 (relay, 5 MiB, both directions) |
+| A file arrives identical between two browsers, and between a browser and the Python engine | WEB1, WEB2 | `test_browser_interop.py` | PASS (local, Chrome) |
 
 ## 11. Limits
 
+- **Website:** tested only in Chrome, on one computer. **Not verified**: Firefox, Safari, a real phone, two
+  computers. Its code has had no separate security review.
 - The two-network test used the relay, two Linux systems and 5 MiB files. One person compared the codes on
   both screens. **Not verified**: a direct connection on a real local network, native Windows between two
   computers, large files between two networks ([status.md](status.md)).

@@ -11,6 +11,9 @@
 records. The 23 Dec reviewers only read the code. Each finding was then checked, and fixed with a test
 that failed before the fix, unless the table says otherwise.
 
+**Not covered:** the website (`web/`, `web_files.py`), the statistics (`stats.py`) and the service changes of
+1 Jan 2027. They have tests and clean static checks, but no separate security review.
+
 ## Reviews of 23 December
 
 ### A. Files, transfer, commands

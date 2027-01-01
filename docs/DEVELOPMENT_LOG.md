@@ -392,9 +392,17 @@ networks, two people comparing the codes.
 
 ---
 
-## Upcoming milestones (from `docs/implementation_plan.md`, not done yet)
+## 1 Jan 2027: website and MongoDB
 
-| Milestone | Date | Content | Exit evidence |
-|---|---|---|---|
-| M7 final archive | after the test of 1 Jan | results of M5, new zip + SHA-256 | final zip |
-| Submission | 30 Dec | final checklist | — |
+**Built:** a browser client for wire v2 (`src/pyvault/web/`), `serve --web` and `--stats`, `scripts/`. The
+protocol did not change. Why: [ADR-005](decisions/ADR-005-web-client.md). Results:
+[test_results.md](test_results.md#website).
+
+**Problems found and fixed:** the JavaScript parser accepted white space that Python refuses; a hidden tab sent at
+about 1 MB/s; statistics stopped at the second start, because the restricted database user may not change
+collection rules.
+
+**Who did what:** Claude Code wrote and tested the code. Hiba made the decisions and reported that the website
+works on this computer. No complete transfer made by hand was recorded. Hiba chose to skip the test between two computers.
+
+**Not proven:** other browsers than Chrome, real phones, two computers, the tunnel part of `web_demo.sh`.

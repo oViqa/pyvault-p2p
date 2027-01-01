@@ -1,6 +1,6 @@
 # Cahier des charges : PyVaultP2P
 
-État au 1er janvier 2027. Projet académique de cybersécurité (ENSA), rendu le 30 décembre 2026.
+État au 1er janvier 2027. Projet académique de cybersécurité (ENSA). Site web : échéance du 1er janvier 2027.
 
 > Prototype académique. Il n'a pas fait l'objet d'un audit de sécurité professionnel.
 
@@ -40,11 +40,16 @@ authentification vérifiable par les deux personnes ?**
   résultat, la taille, le type de chemin et la durée. Il ne garde ni nom de fichier, ni empreinte, ni
   code, ni adresse : [history.py](../src/pyvault/history.py),
   `test_history_holds_nothing_private` ([test_cli_transfer.py](../tests/test_cli_transfer.py)).
+- Un site web, `pyvault serve --web` : d'un navigateur à l'autre, ou entre un navigateur et la ligne de
+  commande, avec le même protocole v2, jusqu'à 50 Mio : [web_guide.md](web_guide.md),
+  [ADR-005](decisions/ADR-005-web-client.md).
+- Des statistiques anonymes facultatives dans MongoDB (`--stats`) : jour, issue, tranche de taille et
+  durée des sessions du relais, pendant 90 jours : [stats.py](../src/pyvault/stats.py).
 
 **Hors périmètre**
 
-- Une interface graphique. Elle était facultative et a été écartée pour ne pas ajouter de risque avant
-  le rendu ([plan](implementation_plan.md)).
+- Une application de bureau. Elle était facultative et a été écartée ; le site web la remplace.
+- Un hébergement permanent du site, et des comptes d'utilisateurs.
 - La reprise d'un transfert interrompu : toute erreur termine la session
   ([peer_transfer.py](../src/pyvault/peer_transfer.py)).
 - Les identités permanentes, l'anonymat et la résistance complète à l'analyse de trafic
@@ -63,6 +68,9 @@ authentification vérifiable par les deux personnes ?**
 | FR3 | Les codes de sécurité (SAS) sont identiques et les deux personnes approuvent avant l'envoi de toute métadonnée. | [handshake.py](../src/pyvault/handshake.py), [peer_transfer.py](../src/pyvault/peer_transfer.py) | [test_handshake.py](../tests/test_handshake.py) : `test_nothing_but_confirmation_before_approval`, `test_one_refusal_declines_both` ; [test_transfer.py](../tests/test_transfer.py) : `test_refused_code_reveals_nothing` | Vérifié (local) |
 | FR4 | Le fichier est découpé en blocs de 65 536 octets, le dernier bloc est borné et le débit s'adapte au récepteur (contre-pression). | [protocol.py](../src/pyvault/protocol.py), [transport.py](../src/pyvault/transport.py) | [test_protocol.py](../tests/test_protocol.py) : `test_full_chunk_sizes_match_spec` ; [test_transfer.py](../tests/test_transfer.py) : `test_edge_sizes`, `test_50_mb` | Vérifié (local) |
 | FR5 | Les deux côtés calculent le SHA-256 au fil de l'eau. Le fichier est vérifié avant d'être publié. | [file_manager.py](../src/pyvault/file_manager.py), [peer_transfer.py](../src/pyvault/peer_transfer.py) | [test_transfer.py](../tests/test_transfer.py) : `test_wrong_digest_or_size` ; [test_file_manager.py](../tests/test_file_manager.py) | Vérifié (local) |
+| WEB1 | Le navigateur est compatible avec le protocole v2, dans les deux sens. | [web/js](../src/pyvault/web/js/) | [test_browser_interop.py](../tests/test_browser_interop.py) | Vérifié (local, Chrome) |
+| WEB2 | Dans le navigateur aussi : deux approbations avant les métadonnées, et « Save » seulement après la vérification SHA-256. | [web/js](../src/pyvault/web/js/) | [exchange.test.mjs](../tests/web/exchange.test.mjs) | Vérifié (local, Chrome) |
+| WEB3 | Les statistiques sont anonymes et une panne de MongoDB n'arrête aucun transfert. | [stats.py](../src/pyvault/stats.py) | [test_stats.py](../tests/test_stats.py) | Vérifié (local) |
 
 ## 5. Exigences non fonctionnelles
 
@@ -77,10 +85,10 @@ authentification vérifiable par les deux personnes ?**
 
 - **Budget : 0 MAD.** Ni VPS, ni nom de domaine, ni Docker, ni API payante, ni essai gratuit
   ([costs.md](costs.md)).
-- **Délai : 30 décembre 2026.**
-- **Langage :** Python 3.11 ou plus ([pyproject.toml](../pyproject.toml)).
+- **Délai :** 30 décembre 2026 pour la ligne de commande, 1er janvier 2027 pour le site web.
+- **Langage :** Python 3.11 ou plus ([pyproject.toml](../pyproject.toml)), et JavaScript sans framework pour le site.
 - **Cryptographie :** seulement les primitives de la bibliothèque `cryptography`, aucun algorithme
-  maison ([crypto_engine.py](../src/pyvault/crypto_engine.py)).
+  maison ([crypto_engine.py](../src/pyvault/crypto_engine.py)). Dans le navigateur, seulement Web Crypto.
 - **Aucun mode dégradé :** pas d'envoi en clair, pas d'option pour ignorer la vérification
   ([cli.py](../src/pyvault/cli.py)). Une réponse envoyée par un tube (*pipe*) est refusée
   ([test_cli.py](../tests/test_cli.py) : `test_piped_answer_is_refused`).
@@ -105,6 +113,7 @@ trames : [protocol.md](protocol.md).
 | [ADR-002](decisions/ADR-002-wire-v2.md) : protocole v2 | Format initial à cinq trames | Le format initial n'avait ni engagement, ni version, et ne numérotait que les données. |
 | [ADR-003](decisions/ADR-003-sas-authentication.md) : code court comparé par les personnes, adapté du *Numeric Comparison* de Bluetooth | Empreinte tronquée de l'échange ECDH ; PAKE ; engagement de type ZRTP | Avec une simple empreinte, un attaquant actif peut chercher une collision. Un PAKE demande un mot de passe partagé, et `cryptography` n'en fournit pas. L'ADR compare aussi ZRTP, sans noter de motif de rejet. |
 | [ADR-004](decisions/ADR-004-zero-cost-demo.md) : tunnel Cloudflare temporaire pour la démonstration | Hébergement payant | Budget nul. Solution de repli : démonstration locale. |
+| [ADR-005](decisions/ADR-005-web-client.md) : le navigateur chiffre lui-même, MongoDB pour les statistiques | Chiffrement par le serveur ; framework ou script tiers | Un chiffrement par le serveur ne serait plus de bout en bout. |
 
 ## 8. Modèle de menace (résumé)
 
@@ -119,6 +128,7 @@ réseau, le rendez-vous, le relais et le tunnel ne sont **pas** dignes de confia
 | Relais ou tunnel malveillant | Chiffrement de bout en bout | Déni de service, analyse de trafic. |
 | Personne qui devine le code du salon | Code à usage unique, 120 s, limitation de débit, puis SAS | Elle peut prendre la place du récepteur, mais il lui faut encore l'accord de l'émetteur. |
 | Pair authentifié malveillant | Validation stricte du nom, des tailles et de l'ordre | Il peut envoyer un fichier dangereux mais bien formé. |
+| Hébergeur de la page web, ou tunnel qui la transmet | Aucune pour une page hébergée. Sur son propre ordinateur, on est soi-même l'hébergeur. | **Il peut modifier le code de la page et lire le fichier.** Comparer les codes ne le détecte pas. |
 
 ## 9. Planning réel
 
@@ -134,7 +144,7 @@ et l'historique Git.
 | 26 déc. | Test entre deux réseaux (M5). La sonde était prévue le 22, mais aucun second ordinateur n'était disponible. | Fait le 1er janvier 2027, par le relais |
 | 23 déc. | Revues de sécurité, corrections et historique (M6, prévu le 27) | Fait |
 | 23 déc. | Documents en français, installation propre depuis le zip sur ce PC (M7, prévu les 28–29) | Fait. L'archive finale est refaite après le test entre deux réseaux. |
-| 30 déc. | Vérification finale et rendu | Prévu |
+| 1er janv. | Site web, MongoDB, tests dans Chrome, archive avec le site | Fait, sur un seul ordinateur |
 
 ## 10. Critères d'acceptation
 
@@ -147,9 +157,12 @@ et l'historique Git.
 | Un homme du milieu complet produit deux codes différents | FR3 | `test_full_mitm_gives_different_safety_codes` | PASS |
 | Le pic de mémoire reste sous 50 000 000 octets | NFR4 | [test_results.md](test_results.md#memory-and-speed) | PASS (local) |
 | Transfert entre deux ordinateurs et deux réseaux | FR2 | [test_results.md](test_results.md#two-network-test), procédure : [demo.md](demo.md) | PASS le 1er janvier 2027 (relais, 5 Mio, dans les deux sens) |
+| Un fichier arrive identique entre deux navigateurs, et entre un navigateur et le moteur Python | WEB1, WEB2 | `test_browser_interop.py` | PASS (local, Chrome) |
 
 ## 11. Limites
 
+- **Site web :** testé seulement dans Chrome, sur un seul ordinateur. **Non vérifiés** : Firefox, Safari,
+  téléphone réel, deux ordinateurs. Son code n'a pas eu de revue de sécurité séparée.
 - Le test entre deux réseaux a utilisé le relais, deux systèmes Linux et des fichiers de 5 Mio. Une
   seule personne a comparé les codes sur les deux écrans. **Non vérifiés** : la connexion directe sur un
   vrai réseau local, Windows natif entre deux ordinateurs, les gros fichiers entre deux réseaux
