@@ -72,8 +72,8 @@ manual run by the author also gave `PROBE OK path=direct`.
 
 - **The CLI's success paths** (`probe host` / `probe join` printing `PROBE OK`) and Ctrl+C are
   only checked by hand. Usage and error exit codes are tested in `tests/test_cli.py`.
-- **Two different networks** through the Cloudflare tunnel: never run (planned 26 Dec,
-  `docs/demo.md`).
+- **Two different networks** through the Cloudflare tunnel: run by hand on 1 Jan 2027 (probe and 5 MiB files,
+  `docs/test_results.md`). No automated test covers it.
 - **LAN direct mode** with `--bind`, `--advertise`, `--allow-direct-net`: never run on a real LAN.
 - **Windows**: the tests and transfers with WSL2 on the same PC pass (22–23 Dec); a separate
   Windows PC was never tried.

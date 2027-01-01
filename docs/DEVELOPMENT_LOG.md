@@ -364,11 +364,37 @@ with an Arabic name went Windows <-> WSL2 over the relay in both directions with
 
 ---
 
+## M5 — Two-network test   (1 Jan 2027, planned 26 Dec)
+
+**Goal:** a real transfer between two computers on two networks, in both directions, and one refusal.
+
+**Setup:** commit `7171b58` on A. A: WSL2 on Windows 11, CPython 3.12.14, with the service and a Cloudflare Quick
+Tunnel (cloudflared 2026.12.2). B: Kali Linux in a Hyper-V virtual machine on another PC, CPython 3.12.16. Two
+different Wi-Fi networks. Relay transport. No code was changed for the test.
+
+**Verification:** the full table is in [test_results.md](test_results.md#two-network-test).
+
+| Case | Result |
+|---|---|
+| Probe | PROBE OK on both, same SHA-256 |
+| 5 MiB A → B, then B → A | SENT / RECEIVED, same SHA-256 on both sides, exit 0 |
+| Refusal (`n` on A, `y` on B) | exit 3 on both, no file sent |
+| Full suite before the test (WSL2, CPython 3.12.14) | 422 passed; ruff check and mypy clean |
+
+**Problems found:** none in the code. The first rooms expired because nobody joined within 120 s. The first
+refusal run became an ordinary transfer because `y` was typed on both sides.
+
+**Who did what:** Claude Code ran the commands on A and typed the answers after Hiba had compared the codes. Hiba
+ran B and looked at both screens.
+
+**Not proven:** a direct connection on a real LAN, native Windows between two computers, large files between two
+networks, two people comparing the codes.
+
+---
+
 ## Upcoming milestones (from `docs/implementation_plan.md`, not done yet)
 
 | Milestone | Date | Content | Exit evidence |
 |---|---|---|---|
-| M1.2 two-network probe | 22 Dec | Hiba runs `docs/demo.md` across two networks | two PROBE OK lines recorded here |
-| M5 real networks | 26 Dec | two networks, both directions, Windows ↔ Linux | redacted evidence |
-| M7 final archive | after 26 Dec | results of M5, new zip + SHA-256 | final zip |
+| M7 final archive | after the test of 1 Jan | results of M5, new zip + SHA-256 | final zip |
 | Submission | 30 Dec | final checklist | — |

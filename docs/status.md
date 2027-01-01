@@ -1,6 +1,6 @@
 # Status and handoff
 
-Updated: 27 Dec 2026. Everything that can be done on one computer is done. The two-network test is not.
+Updated: 1 Jan 2027. The two-network test passed. The final archive is still to be made.
 
 **Last passing commands (23 Dec 2026, one PC; details in [test_results.md](test_results.md)):**
 - Linux (WSL2): `uv run pytest -q`: 422 passed on CPython 3.12.14 and on 3.11.18.
@@ -14,14 +14,16 @@ Updated: 27 Dec 2026. Everything that can be done on one computer is done. The t
 **Checked again on 27 Dec 2026** (Linux, WSL2, commit `ef957f4`): 421 fast tests and 1 slow test passed; ruff, mypy and
 bandit clean; `pip-audit`: no known vulnerabilities. Windows and the benchmarks were not rerun.
 
+**Two-network test, 1 Jan 2027** (commit `7171b58`, details in [test_results.md](test_results.md#two-network-test)):
+two computers on two different Wi-Fi networks, through the relay and a Cloudflare Quick Tunnel. Probe OK, 5 MiB
+sent in both directions with matching SHA-256, and one refusal that stopped both sides (exit code 3).
+The same day on Linux (WSL2): `pytest -q`: 422 passed; ruff check and mypy clean. Format, bandit, pip-audit,
+Windows and the benchmarks were not rerun.
+
 **Done:** protocol, handshake, relay, transfer, failure cases, opt-in history, three AI security reviews
 with fixes, French documents, release candidate. The optional GUI is dropped.
 
-**Next task (planned for 26 Dec, no result recorded yet; needs Hiba and a second computer on another network):**
-1. Follow [demo.md](demo.md) and fill in its table.
-2. Copy the results into `test_results.md`, `DEVELOPMENT_LOG.md` (M5), `requirements.md`, `README.md` and
-   the French documents, which all say "non vérifié" today.
-3. Make the final zip and its SHA-256:
+**Next task:** make the final zip and its SHA-256:
    `git archive --format=zip --prefix=pyvault-p2p/ -o dist/pyvault-p2p.zip HEAD`
 
 **Hiba must also check:** "Contexte" and "Objectifs" in `cahier_des_charges_fr.md` against the original
@@ -33,5 +35,5 @@ assignment, the length of the defence, and the school's rules on AI (question 18
 - The reviews were made by an AI. Nobody outside the project has reviewed the protocol adaptation (ADR-003).
 - `BoundedConnection` replaces an internal method of `websockets`; rerun its tests before upgrading.
 
-**Unverified claims:** two physical computers, two networks, WebSocket through a Quick Tunnel, direct
-transfer over a real LAN, two people comparing the codes.
+**Unverified claims:** direct transfer over a real LAN, native Windows between two computers, large files
+between two networks, two people comparing the codes (one person looked at both screens).

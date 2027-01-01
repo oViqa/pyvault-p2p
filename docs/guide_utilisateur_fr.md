@@ -3,8 +3,8 @@
 PyVault envoie **un fichier** à **une personne**, chiffré de bout en bout. C'est un prototype
 académique : ne l'utilisez pas pour des données sensibles.
 
-État au 23 décembre 2026 : le transfert fonctionne sur un seul ordinateur. L'utilisation entre deux
-réseaux est **non vérifiée** ([status.md](status.md)).
+État au 1er janvier 2027 : le transfert fonctionne sur un seul ordinateur et, par le relais, entre deux
+réseaux ([résultats](test_results.md#two-network-test)).
 
 ## 1. Installation
 
@@ -122,10 +122,11 @@ dans `~/.local/share/pyvault` (Linux) ou `%LOCALAPPDATA%\pyvault` (Windows).
 
 Aide complète : `uv run pyvault send --help`, et de même pour les autres commandes.
 
-## 6. Entre deux réseaux (non vérifié)
+## 6. Entre deux réseaux
 
 La procédure est dans [demo.md](demo.md). Elle utilise un tunnel Cloudflare temporaire et gratuit,
-un secret d'accès, et des fichiers de 50 Mo au plus. Elle n'a **pas encore été exécutée**.
+un secret d'accès, et des fichiers de 50 Mo au plus. Elle a été
+exécutée le 1er janvier 2027 avec des fichiers de 5 Mio, dans les deux sens.
 
 ## 7. Codes de sortie
 

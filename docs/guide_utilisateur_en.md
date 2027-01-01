@@ -5,8 +5,8 @@ English translation of [guide_utilisateur_fr.md](guide_utilisateur_fr.md).
 PyVault sends **one file** to **one person**, end-to-end encrypted. It is an academic prototype: do not
 use it for sensitive data.
 
-Status on 23 December 2026: the transfer works on a single computer. Use between two networks is **not
-verified** ([status.md](status.md)).
+Status on 1 January 2027: the transfer works on a single computer and, through the relay, between two
+networks ([results](test_results.md#two-network-test)).
 
 ## 1. Installation
 
@@ -123,10 +123,11 @@ confirmation and does not delete your files. The `history.db` file is in `~/.loc
 
 Full help: `uv run pyvault send --help`, and the same for the other commands.
 
-## 6. Between two networks (not verified)
+## 6. Between two networks
 
 The procedure is in [demo.md](demo.md). It uses a free temporary Cloudflare tunnel, an access secret,
-and files of at most 50 MB. It has **not been run yet**.
+and files of at most 50 MB. It was run on
+1 January 2027 with 5 MiB files, in both directions.
 
 ## 7. Exit codes
 

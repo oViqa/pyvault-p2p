@@ -4,7 +4,8 @@ Results recorded in [status.md](status.md) and [DEVELOPMENT_LOG.md](DEVELOPMENT_
 during the documentation pass of 23 Dec 2026. The rows marked "M6" or "M7" are for the code after the security reviews; the others are for older
 commits. Nothing here is estimated.
 
-**All of these results come from one computer** (Windows 11 and its WSL2). See [Not run](#not-run).
+**Except for the [two-network test](#two-network-test), all of these results come from one computer**
+(Windows 11 and its WSL2). See [Not run](#not-run).
 
 Values: PASS, FAIL, BLOCKED, NOT RUN.
 
@@ -27,6 +28,7 @@ Values: PASS, FAIL, BLOCKED, NOT RUN.
 | 23 Dec | WSL2, 3.11.18, clean copy, final code | `uv run -p 3.11 pytest -q` (slow test included) | PASS: 422 passed | log, M6 |
 | 23 Dec | Windows 11, 3.12.16 | `python -m pytest -q` (slow test included) | PASS: 397 passed, 13 skipped | log, M6 |
 | 23 Dec | Windows 11, fresh install from the zip | `python -m pytest -q -m "not slow"` | PASS: 396 passed, 13 skipped | log, M7 |
+| 1 Jan 2027 | WSL2, 3.12.14, commit `7171b58` | `pytest -q` (slow test included) | PASS: 422 passed, 91.61 s | log, M5 |
 
 **Skipped on Windows:** tests that need Linux features. The real-command tests
 ([test_cli_transfer.py](../tests/test_cli_transfer.py)) need pseudo-terminals, and the whole module
@@ -88,6 +90,35 @@ people. The transfer rows used a 5 MiB random file.
 | Commit `275bb77`: demo parts A to E of [soutenance_fr.md](soutenance_fr.md) again | PASS: same outcomes | as above |
 | Commit `275bb77`: `uv run pytest -q tests/test_security.py` ([test_security.py](../tests/test_security.py)) | PASS: 6 passed | 0 |
 
+## Two-network test
+
+1 January 2027, commit `7171b58` on computer A, procedure of [demo.md](demo.md).
+
+| Item | Computer A | Computer B |
+|---|---|---|
+| System | WSL2 (Ubuntu 24.04) on a Windows 11 PC, CPython 3.12.14 | Kali Linux in a Hyper-V virtual machine on another PC, CPython 3.12.16 |
+| Network | Wi-Fi | a different Wi-Fi (the connection of its host PC) |
+| Role | service, Cloudflare Quick Tunnel, and one peer | the other peer |
+
+All runs used `--transport relay`. Times are UTC.
+
+| Time | Case | Result on A | Result on B |
+|---|---|---|---|
+| 13:41 | Probe (unencrypted filler, 1 048 976 bytes each way) | PROBE OK, 6.52 s, first round trip 511.8 ms, `sha256=49fbc5968836a074...` | PROBE OK, 5.89 s, same SHA-256 |
+| 13:51 | 5 MiB, A → B | SENT, exit 0 | RECEIVED, exit 0, `83ebf1ed6b0f2889...` on both sides |
+| 13:53 | 5 MiB, B → A | RECEIVED, exit 0 | SENT, exit 0, `14c354a582993430...` on both sides |
+| 13:54 | Meant as a refusal, but `y` was typed on both sides | SENT, exit 0 | RECEIVED, exit 0: an ordinary third transfer |
+| 13:56 | Refusal: `y` on B, `n` on A | `safety code refused`, exit 3 | `the other side refused or stopped`, exit 3, nothing received |
+
+How to read these results:
+
+- The safety codes matched in every run. **One person looked at both screens**, so this is not a test with two
+  people.
+- On A, the commands were started by an AI assistant (Claude Code). It typed `y` only after Hiba had compared the
+  codes. In the last run Hiba had approved on B by mistake, so the assistant typed `n` on A.
+- The duration of a transfer includes the time spent comparing codes, so no network speed is given.
+- The tunnel and the relay ran on A's side. Only one 5 MiB size was tried.
+
 ## Memory and speed
 
 Limit (NFR4): 50 000 000 bytes of peak RSS per peer. The Python baseline is **included**.
@@ -139,10 +170,9 @@ How to read these numbers:
 
 | Case | Status | Reason |
 |---|---|---|
-| Two physical computers | NOT RUN | No second computer was available on 22 Dec |
-| Two different networks (NAT, home and campus Wi-Fi) | NOT RUN | Planned for 26 Dec, procedure in [demo.md](demo.md) |
-| WebSocket through a Cloudflare Quick Tunnel | NOT RUN | Needs the owner's go-ahead for each test ([ADR-004](decisions/ADR-004-zero-cost-demo.md)) |
-| Direct transfer over a real LAN | NOT RUN | Needs a second device |
-| Two people comparing the safety codes, each at their own computer | NOT RUN | Recorded transfers were scripted |
+| Direct transfer over a real LAN | NOT RUN | The two computers were on different networks |
+| Native Windows between two computers | NOT RUN | Both peers of the two-network test ran Linux |
+| Large files between two networks | NOT RUN | Only 5 MiB was tried; `--public-demo` stops a session at 64 MiB |
+| Two people comparing the safety codes, each at their own computer | NOT RUN | One person looked at both screens |
 | Clean install from the zip on another machine | NOT RUN | Done only on this PC (WSL2 and Windows) |
 | Professional security audit | NOT RUN | Not planned. All three reviews were made by an AI ([security_review.md](security_review.md)). |

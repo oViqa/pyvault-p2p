@@ -26,7 +26,8 @@ flowchart LR
   REL <-->|wss: v2 frames| TR2
 ```
 
-All these modules exist and are tested on one computer. `pyvault send` and `pyvault receive` use
+All these modules exist and are tested on one computer. The relay path was also tested between two
+networks ([test_results.md](test_results.md#two-network-test)). `pyvault send` and `pyvault receive` use
 them.
 
 ## Trust boundaries

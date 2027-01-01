@@ -1,6 +1,6 @@
 # Cahier des charges : PyVaultP2P
 
-État au 23 décembre 2026. Projet académique de cybersécurité (ENSA), rendu le 30 décembre 2026.
+État au 1er janvier 2027. Projet académique de cybersécurité (ENSA), rendu le 30 décembre 2026.
 
 > Prototype académique. Il n'a pas fait l'objet d'un audit de sécurité professionnel.
 
@@ -131,14 +131,14 @@ et l'historique Git.
 | 21 déc. | Rendez-vous, relais, transports, sonde (M1, en avance) | Fait |
 | 22 déc. | Corrections, moteur cryptographique et poignée de main (M2), premier essai sous Windows, auto-revue (M2.1) | Fait |
 | 23 déc. | Transfert de fichiers (M3), cas d'échec et mémoire au-delà de 2 Gio (M4, prévu le 25) | Fait |
-| 26 déc. | Test entre deux réseaux (M5). La sonde était prévue le 22, mais aucun second ordinateur n'était disponible. | À faire, **non vérifié** |
+| 26 déc. | Test entre deux réseaux (M5). La sonde était prévue le 22, mais aucun second ordinateur n'était disponible. | Fait le 1er janvier 2027, par le relais |
 | 23 déc. | Revues de sécurité, corrections et historique (M6, prévu le 27) | Fait |
-| 23 déc. | Documents en français, installation propre depuis le zip sur ce PC (M7, prévu les 28–29) | Fait. L'archive finale sera refaite après le test du 26. |
+| 23 déc. | Documents en français, installation propre depuis le zip sur ce PC (M7, prévu les 28–29) | Fait. L'archive finale est refaite après le test entre deux réseaux. |
 | 30 déc. | Vérification finale et rendu | Prévu |
 
 ## 10. Critères d'acceptation
 
-| Critère | Exigences | Preuve | Résultat au 23 déc. |
+| Critère | Exigences | Preuve | Résultat |
 |---|---|---|---|
 | Un fichier arrive identique, en direct et par le relais | FR1, FR2, FR5 | `test_transfer_over_real_transports`, `test_send_and_receive` | PASS (local) |
 | Un refus d'un seul côté arrête les deux et n'enregistre rien | FR3 | `test_one_refusal_declines_both`, `test_refused_code_reveals_nothing` | PASS |
@@ -146,12 +146,14 @@ et l'historique Git.
 | Un bloc modifié n'est jamais enregistré | FR5, NFR3 | `test_tampered_chunk_saves_nothing` | PASS |
 | Un homme du milieu complet produit deux codes différents | FR3 | `test_full_mitm_gives_different_safety_codes` | PASS |
 | Le pic de mémoire reste sous 50 000 000 octets | NFR4 | [test_results.md](test_results.md#memory-and-speed) | PASS (local) |
-| Transfert entre deux ordinateurs et deux réseaux | FR2 | Procédure : [demo.md](demo.md) | **NOT RUN, non vérifié** |
+| Transfert entre deux ordinateurs et deux réseaux | FR2 | [test_results.md](test_results.md#two-network-test), procédure : [demo.md](demo.md) | PASS le 1er janvier 2027 (relais, 5 Mio, dans les deux sens) |
 
 ## 11. Limites
 
-- **Deux ordinateurs physiques, deux réseaux et le tunnel Cloudflare : non vérifiés.** Les essais
-  entre Windows et WSL2 ont eu lieu sur un seul PC ([status.md](status.md)).
+- Le test entre deux réseaux a utilisé le relais, deux systèmes Linux et des fichiers de 5 Mio. Une
+  seule personne a comparé les codes sur les deux écrans. **Non vérifiés** : la connexion directe sur un
+  vrai réseau local, Windows natif entre deux ordinateurs, les gros fichiers entre deux réseaux
+  ([status.md](status.md)).
 - L'adaptation du protocole n'a **pas de preuve de sécurité** (ADR-003).
 - Les [revues de sécurité](security_review.md) ont été faites par une IA : une auto-revue le
   22 décembre, puis deux revues le 23 décembre par des agents qui n'avaient pas écrit le code. Elles

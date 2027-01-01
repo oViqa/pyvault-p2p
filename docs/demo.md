@@ -1,4 +1,6 @@
-# Two-network test: probe, then a real transfer (26 Dec)
+# Two-network test: probe, then a real transfer
+
+Run on 1 January 2027. Results: [test_results.md](test_results.md#two-network-test).
 
 **The probe (step 3) is connectivity evidence only.** It sends random filler frames that are **not
 encrypted**, and the peer echoes them back. It proves pairing plus a live path between two

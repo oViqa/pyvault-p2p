@@ -3,10 +3,10 @@
 Status legend: IMPL+VER (implemented and verified), IMPL (implemented, unverified), PART
 (partial), TODO, BLOCKED, DEFERRED.
 
-| ID | Requirement | Module | Tests / evidence | Status (23 Dec) |
+| ID | Requirement | Module | Tests / evidence | Status (1 Jan 2027) |
 |---|---|---|---|---|
 | FR1 | Sender validates path, registers a fresh room, waits for one receiver | signaling_server, signaling_client | test_signaling::test_pairing_consumes_room, test_two_simultaneous_joiners_exactly_one_wins, test_room_expires, test_cli_transfer::test_missing_file_fails_before_pairing | IMPL+VER (local) |
-| FR2 | Receiver joins with code, chooses a working path, saves verified file | transport, peer_transfer, file_manager | test_transfer::test_transfer_over_real_transports, test_transport::test_probe_paths, test_auto_falls_back_to_relay_when_direct_unreachable | IMPL+VER (local) |
+| FR2 | Receiver joins with code, chooses a working path, saves verified file | transport, peer_transfer, file_manager | test_transfer::test_transfer_over_real_transports, test_transport::test_probe_paths, test_auto_falls_back_to_relay_when_direct_unreachable; [two-network test](test_results.md#two-network-test) | IMPL+VER (local; two networks through the relay) |
 | FR3 | Matching SAS and two approvals before any metadata | handshake, peer_transfer | test_handshake::test_nothing_but_confirmation_before_approval, test_one_refusal_declines_both, test_transfer::test_refused_code_reveals_nothing, test_cli_transfer | IMPL+VER (local) |
 | FR4 | 65 536-byte chunks, bounded final chunk, backpressure | protocol, transport | test_protocol::test_full_chunk_sizes_match_spec, test_transfer::test_edge_sizes, test_50_mb | IMPL+VER (local) |
 | FR5 | Incremental SHA-256 both sides, verify before publication | file_manager, peer_transfer | test_transfer::test_wrong_digest_or_size, test_file_manager | IMPL+VER (local) |

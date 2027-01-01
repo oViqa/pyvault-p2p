@@ -1,9 +1,10 @@
 # Guide de soutenance : PyVaultP2P
 
-État au 23 décembre 2026. Les phrases sont courtes pour être dites à voix haute.
+État au 1er janvier 2027. Les phrases sont courtes pour être dites à voix haute.
 
 > **À dire clairement au jury :** c'est un prototype académique. Le transfert a été testé sur un seul
-> ordinateur. Le test entre deux réseaux est **non vérifié**. Le projet n'a pas eu d'audit
+> ordinateur, puis entre deux ordinateurs sur deux réseaux, par le relais, avec des fichiers de 5 Mio.
+> La connexion directe entre deux ordinateurs est **non vérifiée**. Le projet n'a pas eu d'audit
 > professionnel.
 
 ## 1. Plan de la présentation
@@ -17,7 +18,7 @@ Durée supposée : 15 minutes, puis les questions. Adaptez-la à la durée fixé
 | 3:00 – 6:30 | Protocole | Échange de clés, engagement, code à six chiffres, chiffrement |
 | 6:30 – 10:30 | Démonstration locale | Transfert, relais, refus, attaques bloquées |
 | 10:30 – 12:30 | Résultats | Tests, mémoire mesurée |
-| 12:30 – 14:00 | Limites | Deux réseaux non vérifiés, pas de preuve, revues par une IA |
+| 12:30 – 14:00 | Limites | Connexion directe entre deux ordinateurs non vérifiée, pas de preuve, revues par une IA |
 | 14:00 – 15:00 | Conclusion | Ce que j'ai appris, ce qui reste à faire |
 
 ## 2. Expliquer le protocole simplement
@@ -165,7 +166,7 @@ Pour finir, Ctrl+C dans le terminal 1. Le message `cancelled` est normal.
 | Problème | Solution |
 |---|---|
 | Pas de réseau dans la salle | La démonstration reste sur `127.0.0.1` et n'utilise pas Internet. Si `uv` cherche le réseau, ajoutez `--offline` : `uv run --offline pyvault serve`. |
-| Le tunnel ou le second ordinateur ne marche pas | Passez à la démonstration locale. Dites que le test entre deux réseaux est non vérifié. Ne présentez pas le test local comme un test à deux réseaux. |
+| Le tunnel ou le second ordinateur ne marche pas | Passez à la démonstration locale. Montrez les résultats du 1er janvier ([test_results.md](test_results.md#two-network-test)). Ne présentez pas le test local comme un test à deux réseaux. |
 | `address already in use` | `uv run pyvault serve --port 8766`, puis `--server ws://127.0.0.1:8766` avec `send` et `receive` |
 | Le code de salon a expiré (120 s) | Relancez `send` |
 | Rien ne démarre | Montrez [test_results.md](test_results.md) et le diagramme. Préparez aussi une capture vidéo de la démonstration : elle n'existe pas encore. |
@@ -274,8 +275,9 @@ données vont dans un fichier `.part` privé. Un fichier existant n'est jamais r
 dangereux. PyVault ne l'ouvre pas, mais il ne l'analyse pas non plus.
 
 **17. Qu'est-ce qui n'est pas vérifié ?**
-Deux ordinateurs physiques, deux réseaux et le tunnel Cloudflare. L'essai Windows–WSL2 s'est fait sur
-un seul PC. Il n'y a pas de preuve formelle du protocole, ni d'audit professionnel. La liste est dans
+La connexion directe sur un vrai réseau local, Windows natif entre deux ordinateurs, et les gros fichiers
+entre deux réseaux. Le test entre deux réseaux a réussi par le relais, mais une seule personne regardait les
+deux écrans. Il n'y a pas de preuve formelle du protocole, ni d'audit professionnel. La liste est dans
 [test_results.md](test_results.md#not-run).
 
 **18. Avez-vous utilisé une IA ?**
@@ -293,15 +295,15 @@ connexion avec plus de 262 260 octets non lus est coupée
 il faut aussi borner ce que la bibliothèque fait à ma place.
 
 **20. Que feriez-vous ensuite ?**
-D'abord le test entre deux réseaux. Ensuite une revue par une personne extérieure. Enfin, plus de
-marge sur la mémoire.
+D'abord un test de la connexion directe entre deux ordinateurs. Ensuite une revue par une personne
+extérieure. Enfin, plus de marge sur la mémoire.
 
 ## 6. Phrases à éviter
 
 | Ne pas dire | Dire |
 |---|---|
 | « C'est inviolable. » | « Voici les attaquants que j'ai considérés, et les limites. » |
-| « Ça marche entre deux réseaux. » | « Le relais marche en local. Deux réseaux : non vérifié. » |
+| « Ça marche sur tous les réseaux. » | « Le relais a marché entre deux réseaux Wi-Fi, avec des fichiers de 5 Mio. » |
 | « L'attaquant a une chance sur un million. » | « Le code a un million de valeurs. Je n'ai pas de borne prouvée. » |
 | « Le projet a été audité. » | « Il a été relu par une IA. Ce n'est pas un audit professionnel. » |
 | « Le serveur ne sait rien. » | « Il voit des métadonnées, mais ni les clés ni le contenu. » |

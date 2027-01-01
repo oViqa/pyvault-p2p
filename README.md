@@ -4,9 +4,9 @@
 relay that stores nothing.** Written in Python with `asyncio`, `websockets` and `cryptography`.
 
 > **Academic prototype, not production software.**
-> Status (23 Dec 2026): encrypted file transfer with `pyvault send` and `pyvault receive` works on
-> one computer, including between Windows and WSL2 (262 tests). **It has not been tried between two
-> networks yet.** See [What works today](#what-works-today).
+> Status (1 Jan 2027): encrypted file transfer with `pyvault send` and `pyvault receive` works on one
+> computer and, through the relay, **between two computers on two networks** (5 MiB files, both
+> directions). 422 automated tests pass. See [What works today](#what-works-today).
 
 ---
 
@@ -43,11 +43,12 @@ The service never sees keys, file names, sizes or contents. The relay only forwa
 | Live relay: single-use tokens, byte cap, idle timeout, cleanup | ✅ implemented and tested |
 | Direct TCP and relay transports, auto fallback before any handshake | ✅ implemented and tested |
 | Demo access secret for a public tunnel | ✅ implemented and tested |
-| Connectivity probe (`pyvault probe`): synthetic, **unencrypted** data | ✅ works on one machine |
+| Connectivity probe (`pyvault probe`): synthetic, **unencrypted** data | ✅ works on one machine and between two networks |
 | Windows 11 (test suite, and transfers with WSL2 on the same PC) | ✅ verified 22–23 Dec |
-| Two computers on different networks | ⏳ not verified yet |
+| Two computers on different networks, through the relay and a Cloudflare tunnel | ✅ verified 1 Jan 2027 (two Linux systems, 5 MiB files) |
+| Direct connection between two computers on a real LAN | ⏳ not verified yet |
 | Handshake, SAS, encryption (`crypto_engine.py`, `handshake.py`) | ✅ implemented and tested |
-| File transfer, `send` / `receive`: no overwriting, saved only after SHA-256 check | ✅ works on one machine |
+| File transfer, `send` / `receive`: no overwriting, saved only after SHA-256 check | ✅ works on one machine and between two networks |
 | Memory below 50 MB per peer (files up to 2 100 MiB, Linux and Windows) | ✅ measured 23 Dec |
 | Opt-in local history (`--history`, `pyvault history list`), without names, codes or addresses | ✅ implemented and tested |
 | Graphical interface | not included |

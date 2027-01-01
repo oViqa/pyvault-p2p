@@ -133,13 +133,13 @@ the Git history.
 | 22 Dec | Fixes, crypto engine and handshake (M2), first Windows run, self-review (M2.1) | Done |
 | 23 Dec | File transfer (M3), failure cases and memory above 2 GiB (M4, planned for the 25th) | Done |
 | 23 Dec | Security reviews, fixes and history (M6, planned for the 27th) | Done |
-| 23 Dec | French documents, clean install from the zip on this PC (M7, planned for the 28th–29th) | Done. The final archive will be rebuilt after the test on the 26th. |
-| 26 Dec | Test between two networks (M5). The probe was planned for the 22nd, but no second computer was available. | To do, **not verified** |
+| 23 Dec | French documents, clean install from the zip on this PC (M7, planned for the 28th–29th) | Done. The final archive is rebuilt after the two-network test. |
+| 26 Dec | Test between two networks (M5). The probe was planned for the 22nd, but no second computer was available. | Done on 1 January 2027, through the relay |
 | 30 Dec | Final check and submission | Planned |
 
 ## 10. Acceptance criteria
 
-| Criterion | Requirements | Evidence | Result on 23 Dec |
+| Criterion | Requirements | Evidence | Result |
 |---|---|---|---|
 | A file arrives identical, directly and through the relay | FR1, FR2, FR5 | `test_transfer_over_real_transports`, `test_send_and_receive` | PASS (local) |
 | A refusal on one side stops both and saves nothing | FR3 | `test_one_refusal_declines_both`, `test_refused_code_reveals_nothing` | PASS |
@@ -147,12 +147,13 @@ the Git history.
 | A modified chunk is never saved | FR5, NFR3 | `test_tampered_chunk_saves_nothing` | PASS |
 | A full man in the middle produces two different codes | FR3 | `test_full_mitm_gives_different_safety_codes` | PASS |
 | Peak memory stays below 50,000,000 bytes | NFR4 | [test_results.md](test_results.md#memory-and-speed) | PASS (local) |
-| Transfer between two computers and two networks | FR2 | Procedure: [demo.md](demo.md) | **NOT RUN, not verified** |
+| Transfer between two computers and two networks | FR2 | [test_results.md](test_results.md#two-network-test), procedure: [demo.md](demo.md) | PASS on 1 January 2027 (relay, 5 MiB, both directions) |
 
 ## 11. Limits
 
-- **Two physical computers, two networks and the Cloudflare tunnel: not verified.** The tests between
-  Windows and WSL2 took place on a single PC ([status.md](status.md)).
+- The two-network test used the relay, two Linux systems and 5 MiB files. One person compared the codes on
+  both screens. **Not verified**: a direct connection on a real local network, native Windows between two
+  computers, large files between two networks ([status.md](status.md)).
 - The protocol adaptation has **no security proof** (ADR-003).
 - The [security reviews](security_review.md) were made by an AI: a self-review on 22 December, then two
   reviews on 23 December by agents that had not written the code. They found no critical or high
