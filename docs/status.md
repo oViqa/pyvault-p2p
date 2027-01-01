@@ -3,11 +3,13 @@
 Updated: 1 Jan 2027. The website works on one computer (branch `web-client`). The command-line version
 before it is tagged `v0.1.0-cli`.
 
-**Redesign of the pages, 1 Jan 2027** (not in `dist/` yet): a scroll-driven WebGL film adapted from a page supplied by
-Hiba (licence and author to check before handing in), ending in a dashboard that holds the whole tool. "Create account" only
-explains that there are no accounts. No protocol, service or dependency change. Last passing commands: `pytest`
-469 passed on 3.12 (in parallel parts), JavaScript tests, ruff, mypy, bandit. Python 3.11 and pip-audit not rerun.
-Not measured: the frame rate of the film on a real graphics card.
+**Two versions of the website, 1 Jan 2027:** branch `v1` has the first design (ribbons), branch `v2` the one with light
+fibres and a dashboard. Both have the same service and the same security fixes: bounded idle connections, visitor
+addresses behind Cloudflare, a safety code that the sender must type, a warning on received files
+([security_review.md](security_review.md)). Both can run on Vercel (`app.py`, `vercel.json`).
+
+Last passing commands on CPython 3.12, Linux (WSL2): all `pytest` tests in parallel parts (487 on `v1`, 490 on `v2`),
+JavaScript tests, ruff, mypy, bandit, pip-audit, and a local `vercel build`. Python 3.11 and Windows not rerun.
 
 **Website** ([web_guide.md](web_guide.md), [ADR-005](decisions/ADR-005-web-client.md)): last passing commands on
 1 Jan 2027, Linux (WSL2): `pytest` 466 passed on 3.12 and 3.11 (in parallel parts), `node --test tests/web/*.test.mjs` 18 passed,
