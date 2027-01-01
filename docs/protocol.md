@@ -127,7 +127,10 @@ Defaults: a room lives 120 s unpaired, there are at most 64 rooms, and each addr
 10 registers and 20 joins per 60 s (the rate table tracks at most 1 024 addresses; an IPv6 address counts as its /64). Wrong demo
 secrets are counted separately (10 per 60 s, then `rate_limited`), and a right secret is never refused
 because of them. Requests with an `Origin` header (web pages) get HTTP 403, unless `serve --web` lists that exact origin. The whole
-service accepts at most 256 open WebSockets, else `server_busy`. Clients send `access` only over
+service accepts at most 256 open WebSockets, and 32 per address (not counted for loopback), else `server_busy`. At most 64
+sockets may be open without a finished WebSocket handshake: one more cuts the oldest of them. The handshake and then the
+first message have 5 s each. With `serve --behind-cloudflare`, the address is the one in `CF-Connecting-IP`, believed
+only from a loopback connection. Clients send `access` only over
 `wss://` or to loopback. A joined
 room is deleted immediately (consumed). A paired session lasts at most 30 min, and each peer
 may forward at most 8 control messages. The server revokes the relay tokens when the
@@ -142,7 +145,7 @@ is loopback too; otherwise the user must allow a network.
 
 ## 6. Relay (`/relay`)
 
-The first message is the text `{"v":1,"type":"relay_auth","token":"..."}`, sent within 10 s.
+The first message is the text `{"v":1,"type":"relay_auth","token":"..."}`, sent within 5 s.
 Tokens are 32 random bytes (urlsafe), single-use, bound to one session and role, and expire
 after 60 s. When both legs have joined, each leg receives `{"v":1,"type":"relay_ready"}`. After
 that, only binary frames are accepted, each checked with `decode_frame`. Further limits: 8 GiB
@@ -173,7 +176,7 @@ Receiver: `JOINED` → `PATH` → `HS_KEY` → `COMMIT_SENT` → `HS_DONE` (afte
 | RECEIVING | DATA_CHUNK with exact next seq and size, or TRANSFER_DONE after the last chunk | 60 s per frame | delete own `.part`, ABORT |
 | WAIT_RESULT (S) | TRANSFER_RESULT | 180 s (longer than the relay idle timeout, because the last chunks may still be on their way) | report "delivery unconfirmed", also after an ABORT or a damaged result: the file may already be saved |
 | Room | register → waiting (120 s) → paired (consumed) → forwarding (≤ 30 min) | see §5 | remove room, revoke tokens |
-| Relay leg | auth (10 s) → waiting peer (token life) → pumping (idle or blocked send 120 s; at most 24 h, public demo 30 min) | see §6 | close both legs, drop session |
+| Relay leg | auth (5 s) → waiting peer (token life) → pumping (idle or blocked send 120 s; at most 24 h, public demo 30 min) | see §6 | close both legs, drop session |
 
 File rules of the receiver: only a plain file name is accepted (at most 240 UTF-8 bytes, no path
 separators, control, formatting or known blank characters, no three spaces in a row, no Windows

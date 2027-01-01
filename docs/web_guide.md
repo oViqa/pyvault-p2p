@@ -28,7 +28,7 @@ scripts/web_demo.sh tunnel     # needs cloudflared
 
 1. The script prints an `https://….trycloudflare.com` address. Open it on both computers.
 2. Both people type the access secret (the `PYVAULT_DEMO_SECRET` line in `.env`). Share it privately.
-3. Compare the safety code **by voice**, not in the chat where you shared the room code.
+3. The receiver reads the safety code **aloud** and the sender types it. Do not use the chat where you shared the room code.
 4. Press Ctrl+C right after the test. The address changes every time.
 
 The page then travels through Cloudflare, so for that test Cloudflare is trusted to deliver it

@@ -8,24 +8,26 @@ hashes, contents or keys. State is in memory only and is bounded:
 * the rate-limit table itself is capped at ``max_rate_entries`` addresses.
 
 Behind a tunnel every client appears as 127.0.0.1, so the per-address limit becomes a global
-one. That is intentionally conservative; the demo access secret is the public admission gate.
+one, unless the service is told which header carries the visitor address (``client_ip_header``).
+That header is believed only from a loopback connection, which is where the tunnel program is.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import hmac
 import ipaddress
 import json
 import logging
 import secrets
 import time
-from collections import OrderedDict, deque
+from collections import Counter, OrderedDict, deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from http import HTTPStatus
-from typing import Any
+from typing import Any, cast
 
 from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.datastructures import Headers
@@ -35,10 +37,12 @@ from websockets.typing import Origin
 
 from .config import (
     CLOSE_TIMEOUT_S,
+    FIRST_MESSAGE_TIMEOUT_S,
     MAX_CANDIDATES,
     MAX_FRAME_SIZE,
     MAX_SIGNAL_MESSAGE,
     MAX_WRITE_BUFFER,
+    OPEN_TIMEOUT_S,
     RELAY_MAX_QUEUE,
     RELAY_PATH,
     SIGNAL_PATH,
@@ -52,7 +56,6 @@ from .web_files import SECURITY_HEADERS, Page, Pages
 log = logging.getLogger("pyvault.server")
 
 CAPS = frozenset({"direct", "relay"})
-FIRST_MESSAGE_TIMEOUT_S = 10.0
 MAX_FORWARDED_PER_PEER = 8
 Clock = Callable[[], float]
 
@@ -189,6 +192,26 @@ def rate_key(addr: str) -> str:
     return str(ipaddress.IPv6Network((int(ip), 64), strict=False))
 
 
+def is_loopback(addr: str) -> bool:
+    try:
+        return ipaddress.ip_address(addr).is_loopback
+    except ValueError:
+        return False
+
+
+def client_address(conn: ServerConnection, trusted_header: str | None) -> str:
+    """Who to count. The header is used only when the connection comes from this computer, where
+    the tunnel program runs; from anywhere else a client could write what it likes in it."""
+    remote = str(conn.remote_address[0]) if conn.remote_address else "?"
+    if trusted_header is None or conn.request is None or not is_loopback(remote):
+        return remote
+    values = conn.request.headers.get_all(trusted_header)
+    try:
+        return str(ipaddress.ip_address(values[0].strip())) if len(values) == 1 else remote
+    except ValueError:
+        return remote
+
+
 class RateLimiter:
     """Sliding-window counter per address with a hard cap on tracked addresses."""
 
@@ -280,8 +303,8 @@ class Rendezvous:
             room = self.rooms.pop(code)
             room.closed.set()
 
-    async def handle(self, conn: ServerConnection) -> None:
-        addr = rate_key(str(conn.remote_address[0])) if conn.remote_address else "?"
+    async def handle(self, conn: ServerConnection, address: str) -> None:
+        addr = rate_key(address)
         try:
             async with asyncio.timeout(FIRST_MESSAGE_TIMEOUT_S):
                 raw = await conn.recv()
@@ -447,8 +470,34 @@ async def _send_error(conn: ServerConnection, code: str) -> None:
 # ---------------------------------------------------------------- process
 
 
+class Doorstep:
+    """Bounds the sockets that are open but have not finished the WebSocket handshake.
+
+    ``max_connections`` counts only after the handshake, so silent sockets could use up all the
+    open files of the process. When the doorstep is full, the one that has waited longest is cut:
+    an honest client needs a few milliseconds here, so silent sockets cannot keep it out.
+    """
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self._waiting: OrderedDict[ServerConnection, None] = OrderedDict()
+
+    def arrive(self, conn: ServerConnection) -> None:
+        if len(self._waiting) >= self.limit:
+            oldest, _ = self._waiting.popitem(last=False)
+            oldest.transport.abort()
+        self._waiting[conn] = None
+
+    def leave(self, conn: ServerConnection) -> None:
+        self._waiting.pop(conn, None)
+
+    def __len__(self) -> int:
+        return len(self._waiting)
+
+
 class BoundedConnection(ServerConnection):
-    """Limits what a client that sends pings but never reads the pongs can make us store.
+    """Counts the connection from the moment the socket opens, and limits what a client that sends
+    pings but never reads the pongs can make us store.
 
     websockets answers pings by itself, even before admission, and puts no limit on the pongs that
     wait to be sent. This overrides its method that writes to the socket:
@@ -457,6 +506,18 @@ class BoundedConnection(ServerConnection):
       thousands of tiny pongs would block the service for minutes),
     * a connection with too much unread output is cut.
     """
+
+    def __init__(self, *args: Any, doorstep: Doorstep, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.doorstep = doorstep
+
+    def connection_made(self, transport: asyncio.BaseTransport) -> None:
+        super().connection_made(transport)
+        self.doorstep.arrive(self)
+
+    def connection_lost(self, exc: Exception | None) -> None:
+        self.doorstep.leave(self)
+        super().connection_lost(exc)
 
     def send_data(self) -> None:
         frames = self.protocol.data_to_send()
@@ -478,9 +539,14 @@ def _page_response(page: Page) -> Response:
 
 
 def _make_router(
-    rendezvous: Rendezvous, relay: RelayRegistry, max_connections: int, pages: Pages
+    rendezvous: Rendezvous,
+    relay: RelayRegistry,
+    limits: ServerLimits,
+    pages: Pages,
+    doorstep: Doorstep,
+    client_ip_header: str | None,
 ) -> tuple[Any, Any]:
-    active = 0
+    active: Counter[str] = Counter()
 
     def process_request(conn: ServerConnection, request: Request) -> Response | None:
         path = request.path.split("?", 1)[0]
@@ -493,25 +559,31 @@ def _make_router(
         return Response(HTTPStatus.NOT_FOUND, "Not Found", Headers(), b"not found\n")
 
     async def handler(conn: ServerConnection) -> None:
-        nonlocal active
-        if active >= max_connections:  # bounds sockets and memory before any admission check
+        doorstep.leave(conn)
+        address = client_address(conn, client_ip_header)
+        key = rate_key(address)
+        full = active.total() >= limits.max_connections  # before any admission check
+        # Loopback is many people when a tunnel hides their addresses.
+        if full or (active[key] >= limits.max_connections_per_address and not is_loopback(address)):
             await _send_error(conn, "server_busy")
             await close_ws(conn)
             return
-        active += 1
+        active[key] += 1
         try:
-            await route(conn)
+            await route(conn, address)
         finally:
-            active -= 1
+            active[key] -= 1
+            if not active[key]:
+                del active[key]
 
-    async def route(conn: ServerConnection) -> None:
+    async def route(conn: ServerConnection, address: str) -> None:
         if conn.request is None:
             return
         path = conn.request.path.split("?", 1)[0]
         if path == SIGNAL_PATH:
             # websockets sets one max_size per server; tighten it for signaling connections.
             conn.protocol.max_message_size = MAX_SIGNAL_MESSAGE
-            await rendezvous.handle(conn)
+            await rendezvous.handle(conn, address)
         else:
             await relay.handle(conn)
 
@@ -528,12 +600,16 @@ async def start_server(
     web_origins: Sequence[str] = (),
     pages: Pages | None = None,
     on_session_end: OnEnd | None = None,
+    client_ip_header: str | None = None,
 ) -> tuple[Server, Rendezvous, RelayRegistry]:
     """Without ``web_origins`` and ``pages`` the service refuses every web page."""
     limits = limits or ServerLimits()
     relay = RelayRegistry(limits, clock, on_session_end)
     rendezvous = Rendezvous(limits, relay, demo_secret, clock)
-    process_request, handler = _make_router(rendezvous, relay, limits.max_connections, pages or {})
+    doorstep = Doorstep(limits.max_pending_handshakes)
+    process_request, handler = _make_router(
+        rendezvous, relay, limits, pages or {}, doorstep, client_ip_header
+    )
     server = await serve(
         handler,
         host,
@@ -544,7 +620,8 @@ async def start_server(
         max_queue=RELAY_MAX_QUEUE,
         # None: the command line sends no Origin. A web page always does, so it must be listed.
         origins=[None, *(Origin(o) for o in web_origins)],
-        create_connection=BoundedConnection,
+        create_connection=cast(Any, functools.partial(BoundedConnection, doorstep=doorstep)),
+        open_timeout=OPEN_TIMEOUT_S,
         server_header=None,
     )
     return server, rendezvous, relay
@@ -559,6 +636,7 @@ async def run_forever(
     web_origins: Sequence[str] = (),
     pages: Pages | None = None,
     on_session_end: OnEnd | None = None,
+    client_ip_header: str | None = None,
 ) -> None:
     try:
         server, _, _ = await start_server(
@@ -569,6 +647,7 @@ async def run_forever(
             web_origins=web_origins,
             pages=pages,
             on_session_end=on_session_end,
+            client_ip_header=client_ip_header,
         )
     except OSError as exc:
         raise UsageError(f"cannot listen on {host}:{port}: {exc.strerror or exc}") from exc

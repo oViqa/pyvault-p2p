@@ -173,7 +173,7 @@ async def test_malformed_frame_keeps_the_protocol_exit_code() -> None:
 )
 def test_interrupted_commands(tmp_path: Path, victim: str, exit_codes: list[int]) -> None:
     """Service killed, or Ctrl+C on one side, in the middle of a transfer."""
-    from test_cli_transfer import Command
+    from test_cli_transfer import Command, approve
 
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
@@ -196,10 +196,7 @@ def test_interrupted_commands(tmp_path: Path, victim: str, exit_codes: list[int]
                     break
         sender = run("send", "big.bin", *common)
         receiver = run("receive", sender.expect(r"Room code: (\d{3}-\d{3})"), *common)
-        for c in (sender, receiver):
-            c.expect(r"same code\?")
-        for c in (sender, receiver):
-            c.answer("y\n")
+        approve(sender, receiver)
         receiver.expect(r"[1-9]\d*\.\d / 4096\.0 MiB")
         assert re.search(r"\.part$", "\n".join(os.listdir(tmp_path / "received")))
         if victim == "service":

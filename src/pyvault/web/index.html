@@ -78,17 +78,23 @@
   </section>
 
   <section class="view" data-view="safety" hidden>
-    <h2 tabindex="-1">Say this code out loud</h2>
-    <div class="safety-panel">
+    <h2 tabindex="-1" id="safety-title"></h2>
+    <div class="safety-panel" id="safety-shown">
       <p class="safety-label">Safety code</p>
       <p class="safety-code" id="safety-code"></p>
     </div>
-    <p class="lead">Call them or ask in person. Is theirs exactly the same?</p>
+    <form id="safety-form">
+      <label class="safety-panel"><span class="safety-label">Their safety code</span>
+        <input class="safety-code" id="safety-input" inputmode="numeric" autocomplete="off" maxlength="9" aria-describedby="safety-error">
+      </label>
+      <p class="field-error" id="safety-error" role="alert"></p>
+    </form>
+    <p class="lead" id="safety-text"></p>
     <div class="actions equal">
-      <button class="pill answer" id="sas-yes" type="button">They match</button>
-      <button class="pill answer no" id="sas-no" type="button">They don’t match</button>
+      <button class="pill answer" id="sas-yes" type="button"></button>
+      <button class="pill answer no" id="sas-no" type="button"></button>
     </div>
-    <p class="hint">Don’t compare it in the same chat you used for the room code. <span id="sas-time"></span> left.</p>
+    <p class="hint">Don’t use the chat where you shared the room code. <span id="sas-time"></span> left.</p>
   </section>
 
   <section class="view" data-view="waiting" hidden>
@@ -107,6 +113,7 @@
   <section class="view" data-view="done" hidden>
     <h2 tabindex="-1" id="done-title"></h2>
     <p class="lead name" id="done-text"></p>
+    <p class="hint" id="done-warning"></p>
     <div class="actions">
       <a class="pill" id="save" hidden>Save file</a>
       <button class="pill second again" type="button">Start again</button>
@@ -134,7 +141,7 @@
   <section class="honest">
     <h2>What you still have to trust</h2>
     <p>The relay that carries your file sees sizes, times and network addresses. It never has the keys or the file name.</p>
-    <p>This page is different. Whoever hosts it, and any tunnel in front of it, chooses the code that runs here, and comparing codes cannot detect a dishonest page. To avoid that, run PyVaultP2P from your own computer.</p>
+    <p>This page is different. Whoever hosts it, and any tunnel in front of it, chooses the code that runs here, and comparing codes cannot detect a dishonest page. For a sensitive file, use the command line, or run this site from your own computer.</p>
     <p>This is an academic prototype. It has had no professional security audit.</p>
   </section>
   <section id="stats" hidden>

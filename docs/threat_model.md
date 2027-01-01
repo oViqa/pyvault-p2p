@@ -71,10 +71,15 @@ attacker. Visitors have no practical way to check the page. The page says this o
 | Script injection through a file name or an error | `textContent` only, strict CSP, Trusted Types, no inline code | `test_page_has_no_inline_code_and_no_html_sinks` | a bug in our own code |
 | Another website uses the service | exact origin list | `test_only_the_exact_origin_may_connect` | programs outside a browser can send any origin |
 | Reading server files through a URL | fixed dictionary of paths | `test_only_listed_paths_exist` | none known |
-| Approval by accident | answers inactive for 0.9 s, no default button | `test_an_early_enter_key_does_not_approve` | people who click without comparing |
+| Approval by accident or without comparing | answers inactive for 0.9 s, no default button; the sender types the code that the receiver reads aloud and never sees it | `test_an_early_enter_key_does_not_approve`, `test_a_wrong_safety_code_never_sends` | a receiver who says "it matches" without listening |
 | Memory exhaustion in the tab | 50 MiB limit on announced and received data, bounded inbox | `exchange.test.mjs`, `test_too_large_files` | the tab can be closed by the browser |
 | Plaintext left behind | memory only, no browser storage | `test_page_has_no_inline_code_and_no_html_sinks` | swap, crash reports, the browser's download folder |
 | Statistics identify someone | day, outcome, size range and seconds only, refused otherwise | `test_record_totals_and_database_rules` | with very few sessions, somebody who knows the day could guess who it was |
+
+**On Vercel** (`src/pyvault/vercel_app.py`): Vercel hosts the page and ends TLS, so it is in the third column
+above: it must be trusted not to change the page. It also sees visitors' addresses and, like any relay, sizes and times.
+An access secret is required. Rooms live in the memory of one instance; if Vercel starts a second one, two people may not
+find each other. A connection ends after at most 300 s.
 
 Lost in a browser, compared with the command line: private file permissions, flushing to disk, the
 guarantee of never overwriting (the browser decides), and the direct path.

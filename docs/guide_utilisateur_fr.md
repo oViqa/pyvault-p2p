@@ -58,17 +58,19 @@ Le fichier arrive dans le dossier `received`. Pour en choisir un autre, ajoutez 
 
 ## 3. Comparer le code de sécurité
 
-Les deux terminaux affichent un second code, avec une espace au milieu :
+Seul le terminal **du récepteur** affiche un second code, avec une espace au milieu :
 
 ```
 Safety code:  NNN NNN
-Do both screens show the same code? [y/N]
+Did they say that it matches? [y/N]
 ```
 
-1. Lisez les **six chiffres** à voix haute, en personne ou au téléphone. N'utilisez pas une
+1. Le récepteur lit les **six chiffres** à voix haute, en personne ou au téléphone. N'utilisez pas une
    messagerie : un attaquant pourrait modifier le message.
-2. Les codes sont identiques : tapez `y`, puis Entrée, **des deux côtés**.
-3. Un seul chiffre diffère : tapez `n`. Rien n'est envoyé.
+2. L'expéditeur **tape** ce qu'il entend. Son écran n'affiche jamais le code : personne ne peut donc
+   approuver sans écouter. Il y a trois essais, pour les fautes de frappe.
+3. Le code est accepté : l'expéditeur le dit, puis le récepteur tape `y`, puis Entrée.
+4. Le code est refusé alors qu'il a été bien lu et bien tapé : arrêtez des deux côtés. Rien n'est envoyé.
 
 Vous avez 90 secondes. La touche Entrée seule veut dire « non ».
 

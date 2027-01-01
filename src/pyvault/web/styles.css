@@ -91,6 +91,10 @@ input:not([type=file]):focus { outline: none; border-color: var(--pink); }
 .safety-panel { margin-top: 28px; padding: 22px 30px 26px; background: var(--white); color: var(--night); border-radius: 22px; } /* solid: nothing moves behind the digits */
 .safety-label { font-weight: 600; font-size: 17px; }
 .safety-code { margin-top: 6px; font-size: clamp(56px, 8.2vw, 108px); line-height: 1; letter-spacing: .02em; word-spacing: .08em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#safety-input { width: 100%; max-width: none; padding: 0; border: 0; background: none; color: inherit; margin-top: 6px; font: 600 clamp(56px, 8.2vw, 108px)/1 Funnel, sans-serif; }
+#safety-input:focus { outline: none; }
+label.safety-panel { display: block; cursor: text; }
+label.safety-panel:focus-within { outline: 4px solid var(--lavender); outline-offset: 3px; }
 .equal { display: grid; grid-template-columns: 1fr 1fr; }
 .answer { min-height: 60px; }
 .answer.no { background: var(--pink); }

@@ -26,3 +26,13 @@ The service's database user has `readWrite` on one database and cannot change th
 * There are now two implementations of security-critical code. Shared test vectors, a shared list of
   file names and tests with a real Chrome keep them together.
 * A browser never uses the direct path, so its transfers always use the relay.
+
+## Update, 1 Jan 2027: a hosted copy on Vercel
+
+Hiba asked for a permanent address. The free plan of Vercel runs Python functions that accept WebSockets, so the whole
+service runs there through a small ASGI adapter (`src/pyvault/vercel_app.py`). Rooms, tokens, limits and pages are
+the same code. No dependency was added to the product; `uvicorn` is used only by the tests.
+
+Accepted consequences: Vercel can change the page (threat model), a connection lasts at most 300 s, and two people can
+fail to meet when two instances run. A shared store such as Redis would solve the last point, but it would hold room
+codes and relay tokens outside the process. An access secret stays mandatory, as for every public service.

@@ -34,6 +34,10 @@ ROOM_UNPAIRED_LIFETIME_S = 120.0
 SESSION_LIFETIME_S = 30 * 60.0
 MAX_ROOMS = 64
 MAX_CONNECTIONS = 256  # open WebSockets on the whole service, admitted or not
+MAX_CONNECTIONS_PER_ADDRESS = 32  # never applied to loopback, which a tunnel shares
+MAX_PENDING_HANDSHAKES = 64  # open sockets that have not finished the WebSocket handshake
+OPEN_TIMEOUT_S = 5.0  # for that handshake
+FIRST_MESSAGE_TIMEOUT_S = 5.0  # then for the first message, on /signal and on /relay
 RATE_WINDOW_S = 60.0
 MAX_REGISTER_PER_WINDOW = 10
 MAX_JOIN_PER_WINDOW = 20
@@ -80,6 +84,8 @@ class ServerLimits:
     session_lifetime_s: float = SESSION_LIFETIME_S
     max_rooms: int = MAX_ROOMS
     max_connections: int = MAX_CONNECTIONS
+    max_connections_per_address: int = MAX_CONNECTIONS_PER_ADDRESS
+    max_pending_handshakes: int = MAX_PENDING_HANDSHAKES
     rate_window_s: float = RATE_WINDOW_S
     max_register_per_window: int = MAX_REGISTER_PER_WINDOW
     max_join_per_window: int = MAX_JOIN_PER_WINDOW
@@ -90,6 +96,16 @@ class ServerLimits:
     relay_session_lifetime_s: float = RELAY_SESSION_LIFETIME_S
     relay_byte_cap: int = DEFAULT_RELAY_BYTE_CAP
     max_relay_sessions: int = MAX_CONCURRENT_RELAY_SESSIONS
+
+
+PUBLIC_DEMO_LIMITS = ServerLimits(
+    relay_byte_cap=PUBLIC_DEMO_RELAY_BYTE_CAP,
+    max_relay_sessions=2,
+    relay_session_lifetime_s=PUBLIC_DEMO_RELAY_LIFETIME_S,
+)
+SAFETY_CODE_TRIES = 3  # typing mistakes; another try gives an attacker nothing
+CLOUDFLARE_IP_HEADER = "CF-Connecting-IP"
+MIN_SECRET_LEN = 20  # of the access secret that protects a public service
 
 
 def resolve_server(cli_value: str | None) -> str:

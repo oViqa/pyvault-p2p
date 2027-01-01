@@ -110,8 +110,16 @@ class Tab:
         await self.js("document.getElementById('join-form').requestSubmit()")
 
     async def code(self) -> str:
+        """Receiver: the code to read aloud."""
         await self.wait("safety")
         return await self.text("safety-code")
+
+    async def type_code(self, code: str) -> None:
+        """Sender: what the other person read aloud."""
+        await self.wait("safety")
+        assert code not in await self.js("document.body.innerText")  # never shown to the sender
+        await self.js(f"document.getElementById('safety-input').value = '{code}'")
+        await self.click("sas-yes")
 
 
 class Browser:
@@ -262,8 +270,7 @@ async def test_browser_to_browser(browser: Browser, tmp_path: Path, size: int) -
     path, sha = make(tmp_path, size)
     a, b = await browser.tab(), await browser.tab()
     await b.join(await a.host(path))
-    assert await a.code() == await b.code()
-    await asyncio.gather(a.click("sas-yes"), b.click("sas-yes"))
+    await asyncio.gather(a.type_code(await b.code()), b.click("sas-yes"))
     await asyncio.gather(a.wait("done", 50), b.wait("done", 50))
     assert await a.text("digest") == await b.text("digest") == sha
     await b.click("save")
@@ -276,8 +283,7 @@ async def test_browser_to_python(browser: Browser, tmp_path: Path, size: int) ->
     (out := tmp_path / "out").mkdir()
     a, person = await browser.tab(), Person()
     job = asyncio.ensure_future(python_receives(browser, await a.host(path), out, person))
-    assert await a.code() == await person.seen
-    await a.click("sas-yes")
+    await a.type_code(await person.seen)
     person.answer.set_result(True)
     await a.wait("done")
     result = await job
@@ -305,13 +311,48 @@ async def test_refusal_in_the_browser(browser: Browser, tmp_path: Path) -> None:
     a, person = await browser.tab(), Person()
     path, _ = make(tmp_path, 10)
     job = asyncio.ensure_future(python_receives(browser, await a.host(path), out, person))
-    await a.code()
+    await a.wait("safety")
     await person.seen
     await a.click("sas-no")
     await a.wait("failed")
     with pytest.raises(DeclinedError):
         await job
     assert list(out.iterdir()) == []
+
+
+async def test_a_wrong_safety_code_never_sends(browser: Browser, tmp_path: Path) -> None:
+    (out := tmp_path / "out").mkdir()
+    a, person = await browser.tab(), Person()
+    path, _ = make(tmp_path, 10)
+    job = asyncio.ensure_future(python_receives(browser, await a.host(path), out, person))
+    digits = (await person.seen).replace(" ", "")
+    person.answer.set_result(True)  # as an attacker in the middle would answer
+    wrong = f"{(int(digits) + 1) % 10**6:06d}"
+    await a.type_code("12")
+    assert "six digits" in await a.text("safety-error")
+    for _ in range(2):
+        await a.type_code(wrong)
+        assert "isn’t the code" in await a.text("safety-error")
+    await a.type_code(wrong)
+    await a.wait("failed")
+    assert await a.text("failed-title") == "You stopped it"
+    with pytest.raises(DeclinedError):
+        await job
+    assert list(out.iterdir()) == []
+
+
+async def test_a_program_comes_with_a_warning(browser: Browser, tmp_path: Path) -> None:
+    b, person = await browser.tab(), Person()
+    room = asyncio.get_running_loop().create_future()
+    path, _ = make(tmp_path, 10, "facture.pdf.exe")
+    job = asyncio.ensure_future(python_sends(browser, path, room, person))
+    await b.join(await room)
+    await b.code()
+    await b.click("sas-yes")
+    person.answer.set_result(True)
+    await b.wait("done")
+    await job
+    assert "can run programs" in await b.text("done-warning")
 
 
 async def test_refusal_by_the_other_side(browser: Browser, tmp_path: Path) -> None:
@@ -357,8 +398,7 @@ async def test_browser_leaves_during_a_transfer(browser: Browser, tmp_path: Path
     job = asyncio.ensure_future(
         receive_file(link, out, person.ask, lambda done, _: done > MIB and reached.set())
     )
-    await a.code()
-    await a.click("sas-yes")
+    await a.type_code(await person.seen)
     person.answer.set_result(True)
     await asyncio.wait_for(reached.wait(), 20)
     if how == "cancel":

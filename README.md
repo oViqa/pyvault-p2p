@@ -88,7 +88,8 @@ uv run pyvault send myfile.pdf          # terminal 2: prints a room code
 uv run pyvault receive XXX-XXX          # terminal 3: use the code from terminal 2
 ```
 
-Both terminals show a **safety code**. Compare all six digits, then type `y` on both sides. The
+The receiver's terminal shows a **safety code**. They read it aloud, in person or by phone. The sender types
+the six digits they hear, and the receiver then answers `y`. The
 file is saved in `received/` (change it with `--out`). An existing file is never overwritten.
 
 Both commands need a real terminal. A piped answer is refused, because it would skip the check.
@@ -136,7 +137,7 @@ pkill -f "pyvault serve"
 
 ```bash
 uv run python -c "import secrets; print(secrets.token_urlsafe(24))"   # make a secret
-uv run pyvault serve --public-demo                                     # asks for it
+uv run pyvault serve --public-demo --behind-cloudflare                 # asks for it
 uv run pyvault probe host --transport relay --access-prompt
 uv run pyvault probe join XXX-XXX --transport relay --access-prompt
 ```
@@ -150,7 +151,7 @@ command argument. A wrong secret is refused with `rendezvous refused: access_den
 ### Commands
 
 ```
-pyvault serve [--host 127.0.0.1] [--port 8765] [--public-demo]
+pyvault serve [--host 127.0.0.1] [--port 8765] [--public-demo] [--behind-cloudflare]
 pyvault send FILE [--server URL] [--transport auto|direct|relay] [--access-prompt]
                   [--history] [--bind IP] [--advertise IP]
 pyvault receive CODE [--out FOLDER] [--server URL] [--transport auto|direct|relay]

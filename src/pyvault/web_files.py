@@ -91,6 +91,14 @@ def load_pages() -> dict[str, Callable[[], Page]]:
     return {path: fixed(page) for path, page in files.items()}
 
 
+def service_pages(access_required: bool) -> dict[str, Callable[[], Page]]:
+    """The website and its two small answers, without statistics."""
+    flag = b"true" if access_required else b"false"
+    info = Page("application/json", b'{"access_required":%s}' % flag)
+    off = Page("application/json", b'{"status":"off"}')
+    return load_pages() | {"/api/info": lambda: info, "/api/stats": lambda: off}
+
+
 def check_origin(text: str) -> str:
     """One exact web origin, such as https://name.example. http only for this computer."""
     try:
