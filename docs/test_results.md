@@ -232,6 +232,9 @@ Both sides of every transfer ran on one computer, so this is not a test between 
   above). The client now connects again until it reaches the right copy. `test_two_people_on_two_instances_find_each_other`
   reproduces it with two copies behind a random router.
 
+The second fix first had a side effect, found by another Claude Code session: one wrong room code used 12 of the 20 joins allowed per
+minute. The limit on Vercel is now 120, and the test makes eight wrong tries in a row.
+
 ## Not run
 
 | Case | Status | Reason |
