@@ -14,6 +14,11 @@ JavaScript tests, ruff, mypy, bandit, pip-audit, and a local `vercel build`. Pyt
 **Room code valid for 5 minutes, 1 Jan 2027:** it was 2 minutes. On Vercel it is 4 min 50 s, because Vercel cuts every
 connection at 5 minutes.
 
+**Known limits, 1 Jan 2027** (details in [test_results.md](test_results.md)): Vercel sometimes runs two instances, seen after a
+deployment and when several rooms open at the same moment. Then two people may not find each other, or the connection stops
+before the safety code: wait a minute and create a new room.
+After Ctrl+C on the receiver, the sender rarely ends with exit code 4 instead of 5.
+
 **Online since 1 Jan 2027** (Vercel, free plan): <https://p2p-vault-v1.vercel.app> from branch `v1` and
 <https://p2p-vault-v2.vercel.app> from branch `v2`. Both ask for the access secret (`PYVAULT_DEMO_SECRET` in `.env`).
 Deployed with the Vercel command line; a push to GitHub does **not** deploy by itself. Checked the same day from one

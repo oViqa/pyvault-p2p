@@ -192,7 +192,8 @@ not rerun):
 
 | Check | Result |
 |---|---|
-| All Python tests, in parallel parts (slow, browser and MongoDB tests included) | PASS: 499 (36 browser + 43 + 420, slow test included), after the security review and the three new scenes |
+| All Python tests, in parallel parts (slow, browser and MongoDB tests included) | PASS: 500 (36 browser + 26 + 438), with the 5-minute room code and the sharper picture |
+| The same suite run again by another Claude Code session | 499 of 500, see the known defect below |
 | JavaScript tests, ruff check, ruff format, mypy, bandit | PASS |
 | Every screen at 1440 x 860 and 390 x 800, and with reduced motion at 1440 x 860 | looked at in screenshots, by Claude Code |
 | Frame rate of the film at 8 places, headless Chrome **without a graphics card**, smallest picture | 57 to 61 FPS at five places; 42 on the title, 19 and 15 in the room-code part |
@@ -211,8 +212,19 @@ Both sides of every transfer ran on one computer, so this is not a test between 
 | Chrome to Chrome, 5 MiB, on each site | PASS: equal SHA-256, 6.0 s (v1) and 12.7 s (v2), no script error |
 | Chrome to Chrome, 50 MiB, v2 | PASS: equal SHA-256, 82 s |
 | Command-line engine to itself, 1 MiB, 5 times on each site | PASS, 10 of 10: no pair landed on two instances |
+| The same in the minutes after the deployment of the 5-minute room code | **v2: 8 of 11 transfers failed**, v1: 10 of 10 passed. Probable cause: two instances at once, and rooms are not shared between them |
+| A few minutes later, without any change | PASS: 14 of 14 on v2 and 9 of 9 on v1, one Chrome transfer of 5 MiB on each included |
+| Joining a room that is 4 min 47 s old, 5 MiB | PASS on both sites |
+| Nobody joins | PASS on both sites: `expired` after 290 s |
+| Three rooms opened at the same moment on each site | **4 of 6 transfers failed** (`bad_relay_message`, `room_unavailable`). Same probable cause: two instances |
 | Join limit with a different false `X-Real-IP` in each request | the false addresses are ignored: `rate_limited` after 20 joins |
 | Strict headers and HTTPS | present on both |
+
+## Known defect
+
+After Ctrl+C on the receiver, the sender sometimes ends with exit code 4 (relay connection closed) instead of 5 (stopped by
+the other side): 1 time in 48 repeats of `test_interrupted_commands[receiver-exit_codes2]`. No partial file was left in
+any of them. Probable cause, not confirmed: the relay closes before the sender has read the last message. Not fixed.
 
 ## Not run
 
