@@ -42,6 +42,22 @@ A browser can also exchange with the command line:
 Chrome or Edge 133, Firefox 130, Safari 17, or newer, on `https://` or on this computer. Only
 Chrome has been tested. Files: one at a time, up to 50 MiB.
 
+## The first page
+
+Scrolling plays a film of light fibres forwards and backwards: the title, the room code, the safety code,
+then the **dashboard**. The header buttons fly straight to a chapter or to the dashboard. `js/reel.js` turns the
+scroll position into a moment of the film; `js/scene.js` draws it with WebGL 2. The animation is adapted from
+a page supplied by Hiba, with our colours and text. It is decoration: without WebGL the page works the same. When frames
+are slow, or when there is no graphics card, the picture is drawn smaller.
+
+The dashboard is the tool itself: a Send card with the file-name rules, a Receive card where the room code is
+typed, and the pages "File names" and "What to trust". The whole session stays inside it, and the page does not
+scroll meanwhile. There, `js/strands.js` draws the real state of the session, never an invented one.
+
+"Create account" only says that no account exists or is needed. There is no sign-up form.
+
+With reduced motion, or in a window 480 pixels high or less, everything is an ordinary page with one still picture.
+
 ## What MongoDB stores
 
 One document per session that went through the relay, for 90 days:

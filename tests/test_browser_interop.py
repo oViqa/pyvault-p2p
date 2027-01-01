@@ -104,8 +104,8 @@ class Tab:
         return (await self.text("room-code")).replace("-", "")
 
     async def join(self, code: str) -> None:
+        await self.wait("home")
         await self.click("go-receive")
-        await self.wait("join")
         await self.js(f"document.getElementById('room-input').value = '{code}'")
         await self.js("document.getElementById('join-form').requestSubmit()")
 
@@ -396,3 +396,62 @@ async def test_an_early_enter_key_does_not_approve(browser: Browser, tmp_path: P
     person.answer.set_result(False)
     with pytest.raises(DeclinedError):
         await job
+
+
+async def until(tab: Tab, condition: str, timeout: float = 15) -> None:
+    for _ in range(int(timeout / 0.05)):
+        if await tab.js(condition):
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"never true: {condition}")
+
+
+DASHBOARD_HIDDEN = "document.getElementById('dash-wrap').inert"
+SETTLED = "document.getElementById('dash').style.transform === 'none'"
+
+
+async def test_the_film_leads_to_the_dashboard(browser: Browser, tmp_path: Path) -> None:
+    a = await browser.tab()
+    size = {"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": False}
+    await a.call("Emulation.setDeviceMetricsOverride", **size)
+    await until(a, DASHBOARD_HIDDEN)  # not reachable by keyboard while it cannot be seen
+    await a.js("document.querySelector('[data-go=room]').click()")
+    await until(a, "document.getElementById('room').style.visibility === 'visible'")
+    await until(a, "document.querySelector('#room h2').textContent === 'One room.Two browsers.'")
+    await a.click("go-receive")
+    await until(a, f"{SETTLED} && !{DASHBOARD_HIDDEN}")
+    assert await a.js("document.activeElement.id") == "room-input"
+    await a.js("scrollTo(0, 0)")
+    await until(a, DASHBOARD_HIDDEN)
+    # A chosen file opens the dashboard, and the page cannot scroll away from it.
+    await a.choose(make(tmp_path, 10)[0])
+    await a.wait("file")
+    await until(a, SETTLED)
+    assert await a.js("getComputedStyle(document.documentElement).overflowY") == "hidden"
+    await a.click("leave")
+    await a.wait("home")
+    assert await a.js("getComputedStyle(document.documentElement).overflowY") != "hidden"
+
+
+async def test_menu_and_account_dialog(browser: Browser) -> None:
+    a = await browser.tab()
+    for name in ("names", "trust", "home"):
+        await a.js(f"document.querySelector('[data-tab={name}]').click()")
+        await a.wait(name)
+    await a.click("go-account")
+    assert await a.js("document.getElementById('account').open")
+    # There are no accounts: the page must never ask for an email or a password for one.
+    assert await a.js("document.querySelectorAll('#account input').length") == 0
+
+
+async def test_less_motion_is_a_plain_page(browser: Browser) -> None:
+    a = await browser.tab()
+    size = {"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": False}
+    await a.call("Emulation.setDeviceMetricsOverride", **size)
+    reduce = [{"name": "prefers-reduced-motion", "value": "reduce"}]
+    await a.call("Emulation.setEmulatedMedia", features=reduce)
+    await until(a, "document.documentElement.classList.contains('still')")
+    assert "Say it out loud." in await a.js("document.getElementById('safety').innerText")
+    assert await a.js("getComputedStyle(document.getElementById('dash-wrap')).opacity") == "1"
+    assert not await a.js(DASHBOARD_HIDDEN)
+    assert await a.js("document.getAnimations().length") == 0

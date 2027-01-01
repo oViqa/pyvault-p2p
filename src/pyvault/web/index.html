@@ -11,30 +11,121 @@
 <link rel="preload" href="/fonts/funnel-display-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/instrument-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/styles.css">
+<link rel="modulepreload" href="/js/scene.js">
 <script type="module" src="/js/ui.js"></script>
 </head>
 <body>
-<div class="mesh" aria-hidden="true"><i></i><i></i><i></i></div>
-<canvas id="strands" aria-hidden="true"></canvas>
+<div id="track"></div>
 
-<header>
+<header id="nav">
   <a class="brand" href="/" id="brand">
     <svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M3 20C14 20 14 4 25 4"/><path d="M15 20C26 20 26 4 37 4"/></svg>
     PyVaultP2P
   </a>
-  <button class="quiet" id="leave" type="button" hidden>Cancel</button>
+  <nav aria-label="Page">
+    <button type="button" data-go="room">How it works</button>
+    <button type="button" data-go="safety">Safety code</button>
+    <button type="button" data-open="names">File names</button>
+    <button type="button" data-open="trust">What to trust</button>
+  </nav>
+  <div class="nav-end">
+    <button class="pill small ghost" id="go-account" type="button">Create account</button>
+    <button class="pill small" id="go-dashboard" type="button">Dashboard</button>
+  </div>
 </header>
 
 <main id="stage">
-  <section class="view" data-view="home">
-    <h1 tabindex="-1">Send a file. Only they can open it.</h1>
-    <p class="lead">It is encrypted in this tab and decrypted in theirs. You both compare one short code to be sure nobody is in between.</p>
+  <canvas id="gl" aria-hidden="true"></canvas>
+
+  <section class="block" id="hero">
+    <p class="eyebrow scramble"><i></i><span data-line>End-to-end encrypted</span></p>
+    <h1 class="scramble" aria-label="Send a file. Only they can open it."><span data-line>Send a file.</span><span class="accent" data-line>Only they can open it.</span></h1>
+    <p class="p">It is encrypted in this tab and decrypted in theirs. You both compare one short code to be sure nobody is in between.</p>
     <div class="actions">
-      <button class="pill" id="go-send" type="button">Send a file</button>
-      <button class="pill second" id="go-receive" type="button">Receive</button>
+      <button class="pill plus" id="go-send" type="button">Send a file <b aria-hidden="true">+</b></button>
+      <button class="pill ghost" id="go-receive" type="button">Receive</button>
     </div>
-    <p class="hint">Or drop a file anywhere. One file, up to 50 MiB.</p>
+  </section>
+
+  <section class="block" id="room">
+    <p class="eyebrow scramble"><i></i><span data-line>The room code</span></p>
+    <h2 class="scramble" aria-label="One room. Two browsers."><span data-line>One room.</span><span class="accent" data-line>Two browsers.</span></h2>
+    <p class="p">Six digits bring the two of you together. They work once and expire after two minutes. They only connect you: they are not a password.</p>
+  </section>
+
+  <section class="block" id="safety">
+    <p class="eyebrow scramble"><i></i><span data-line>The safety code</span></p>
+    <h2 class="scramble" aria-label="Say it out loud. Then the file moves."><span data-line>Say it out loud.</span><span class="accent" data-line>Then the file moves.</span></h2>
+    <p class="p">Both screens show the same code. If yours differ, someone may be in between, so stop.</p>
+  </section>
+
+  <div id="dash-wrap"><section id="dash" aria-label="Dashboard">
+    <aside>
+      <div class="brand" aria-hidden="true"><svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M3 20C14 20 14 4 25 4"/><path d="M15 20C26 20 26 4 37 4"/></svg>PyVaultP2P</div>
+      <button type="button" data-tab="home" aria-current="page"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h11M10 2l3 3-3 3M14 11H3M6 8l-3 3 3 3"/></svg>Transfer</button>
+      <button type="button" data-tab="names"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4zM9 1.5V5.5h4M6 9h5M6 11.5h3"/></svg>File names</button>
+      <button type="button" data-tab="trust"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="8" r="2.5"/><circle cx="12" cy="3.5" r="2"/><circle cx="12" cy="12.5" r="2"/><path d="M6.200 6.800 10.200 4.500M6.200 9.200l4 2.300"/></svg>What to trust</button>
+      <p>Academic prototype. No professional security audit.</p>
+    </aside>
+
+    <div class="panel" id="panel">
+  <canvas id="strands" aria-hidden="true" hidden></canvas>
+  <button class="quiet" id="leave" type="button" hidden>Cancel</button>
+
+  <section class="view" data-view="home">
+    <h2 tabindex="-1">Send or receive</h2>
+    <dl class="numbers" id="stats" hidden>
+      <div><dt>sessions in 90 days</dt><dd id="stat-total"></dd></div>
+      <div><dt>ran to the end</dt><dd id="stat-finished"></dd></div>
+      <div><dt>in the last 14 days</dt><dd id="stat-recent"></dd></div>
+    </dl>
+    <div class="desk">
+      <div class="card send">
+        <h3>Send</h3>
+        <button class="dropzone" id="choose" type="button"><strong>Choose a file</strong><span>or drop it anywhere. One file, up to 50 MiB.</span></button>
+        <p class="rule">Name it plainly, like <b>report-2027.pdf</b>. No <code>/ \ : * ? " &lt; &gt; |</code> and no dot or space at the end. <button class="link" type="button" data-open="names">All name rules</button></p>
+      </div>
+      <form class="card receive" id="join-form">
+        <h3>Receive</h3>
+        <label class="room-field">Type their room code
+          <input id="room-input" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="000-000" aria-describedby="join-error">
+        </label>
+        <label class="secret" hidden>Access secret for this service
+          <input type="password" autocomplete="off" spellcheck="false" maxlength="200">
+        </label>
+        <p class="field-error" id="join-error" role="alert"></p>
+        <button class="pill" type="submit">Connect</button>
+      </form>
+    </div>
+    <ol class="steps">
+          <li><strong>Room code</strong><span>Brings your two browsers together.</span></li>
+          <li><strong>Safety code</strong><span>Read it aloud. Both of you approve.</span></li>
+          <li><strong>Sealed pieces</strong><span>Encrypted here, before they leave.</span></li>
+          <li><strong>Fingerprint</strong><span>Save appears only if it all matches.</span></li>
+    </ol>
     <input type="file" id="picker" hidden>
+  </section>
+
+  <section class="view page" data-view="names" hidden>
+    <h2 tabindex="-1">What to call your file</h2>
+    <p class="lead">The name travels encrypted, and their side checks it again. A name that could hide what the file really is gets refused.</p>
+    <dl class="rows">
+      <div><dt>Good</dt><dd><b>report-2027.pdf</b>, <b>photo de groupe.jpg</b>. Letters, numbers, accents, single spaces, dashes and dots are fine.</dd></div>
+      <div><dt>Never inside</dt><dd><code>/ \ : * ? " &lt; &gt; |</code>, three spaces in a row, or invisible characters.</dd></div>
+      <div><dt>Never at the end</dt><dd>A dot or a space.</dd></div>
+      <div><dt>Reserved by Windows</dt><dd>CON, PRN, AUX, NUL, COM1 to COM9 and LPT1 to LPT9, with any extension.</dd></div>
+      <div><dt>Length</dt><dd>Up to 240 bytes. An accented letter counts as two or more.</dd></div>
+    </dl>
+  </section>
+
+  <section class="view page" data-view="trust" hidden>
+    <h2 tabindex="-1">What you still have to trust</h2>
+    <dl class="rows">
+      <div><dt>The relay</dt><dd>It carries your file, so it sees sizes, times and network addresses. It never has the keys or the file name.</dd></div>
+      <div><dt>This page</dt><dd>Whoever hosts it, and any tunnel in front of it, chooses the code that runs here, and comparing codes cannot detect a dishonest page. To avoid that, run PyVaultP2P from your own computer.</dd></div>
+      <div><dt>The project</dt><dd>This is an academic prototype. It has had no professional security audit.</dd></div>
+      <div id="kept" hidden><dt>What we keep</dt><dd><span id="stats-off" hidden>Statistics are unavailable right now. Transfers still work. </span>The day, how the session ended, a size range and its duration. Never names, files, codes or addresses. The service can’t read results, so “ran to the end” doesn’t mean “verified”.</dd></div>
+    </dl>
   </section>
 
   <section class="view" data-view="file" hidden>
@@ -56,20 +147,6 @@
     <p class="room-code" id="room-code"></p>
     <div class="actions"><button class="pill second" id="copy-room" type="button">Copy room code</button></div>
     <p class="hint">Works once, for <span id="room-time"></span>. This code only connects you. It is not a password.</p>
-  </section>
-
-  <section class="view" data-view="join" hidden>
-    <h2 tabindex="-1">Enter their room code</h2>
-    <form id="join-form">
-      <label class="room-field">Room code
-        <input id="room-input" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="000-000" aria-describedby="join-error">
-      </label>
-      <label class="secret" hidden>Access secret for this service
-        <input type="password" autocomplete="off" spellcheck="false" maxlength="200">
-      </label>
-      <p class="field-error" id="join-error" role="alert"></p>
-      <div class="actions"><button class="pill" type="submit">Connect</button></div>
-    </form>
   </section>
 
   <section class="view" data-view="connecting" hidden>
@@ -120,34 +197,18 @@
     <p class="outcome" id="failed-outcome"></p>
     <div class="actions"><button class="pill again" type="button">Start again</button></div>
   </section>
+    </div>
+  </section></div>
 </main>
 
-<div id="more">
-  <section>
-    <h2>Two codes, two jobs</h2>
-    <ol class="steps">
-      <li><h3>Room code</h3><p>Brings your two browsers together. It works once and expires after two minutes.</p></li>
-      <li><h3>Safety code</h3><p>Proves nobody sits in the middle. Compare it by voice, and both of you must approve.</p></li>
-      <li><h3>Fingerprint check</h3><p>The Save button appears only when the whole file matches what was sent.</p></li>
-    </ol>
-  </section>
-  <section class="honest">
-    <h2>What you still have to trust</h2>
-    <p>The relay that carries your file sees sizes, times and network addresses. It never has the keys or the file name.</p>
-    <p>This page is different. Whoever hosts it, and any tunnel in front of it, chooses the code that runs here, and comparing codes cannot detect a dishonest page. To avoid that, run PyVaultP2P from your own computer.</p>
-    <p>This is an academic prototype. It has had no professional security audit.</p>
-  </section>
-  <section id="stats" hidden>
-    <h2>Sessions so far</h2>
-    <p class="lead" id="stats-off" hidden>Statistics are unavailable right now. Transfers still work.</p>
-    <dl id="stats-on">
-      <div><dt>sessions in the last 90 days</dt><dd id="stat-total"></dd></div>
-      <div><dt>ran to the end</dt><dd id="stat-finished"></dd></div>
-      <div><dt>in the last 14 days</dt><dd id="stat-recent"></dd></div>
-    </dl>
-    <p class="hint">We keep the day, how the session ended, a size range and its duration. Never names, files, codes or addresses. The service can’t read results, so “ran to the end” doesn’t mean “verified”.</p>
-  </section>
-</div>
+<dialog id="account" aria-labelledby="account-title">
+  <h2 id="account-title">You don’t need an account</h2>
+  <p>PyVaultP2P has no accounts yet, so there is no email or password to give. One room code is enough to send or receive a file.</p>
+  <form method="dialog" class="actions">
+    <button class="pill" value="go">Open the dashboard</button>
+    <button class="pill ghost" value="">Close</button>
+  </form>
+</dialog>
 
 <div class="drop" id="drop" aria-hidden="true"><span>Drop it here</span></div>
 <p class="sr" id="live" role="status"></p>

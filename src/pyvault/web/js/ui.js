@@ -4,14 +4,16 @@ import { browserProblem, checkFile, Exchange } from "./client.js";
 import { VaultError } from "./errors.js";
 import { normalizeRoom } from "./pairing.js";
 import { SAS_MS } from "./session.js";
+import { CHAPTER, Reel } from "./reel.js";
 import { Strands } from "./strands.js";
 
 const $ = (id) => document.getElementById(id);
 const strands = new Strands($("strands"));
+const reel = new Reel();
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
 const POSE = {
-  home: "home", file: "file", room: "reach", join: "file", connecting: "reach", safety: "apart",
+  file: "file", room: "reach", connecting: "reach", safety: "apart",
   waiting: "lean", transfer: "joined", done: "closed", failed: "failed",
 };
 const SERVICE = {
@@ -52,6 +54,15 @@ let timer = 0;
 
 // ---------------------------------------------------------------- screens
 
+// Screens that belong to no session: the page may scroll, and the menu works.
+const OPEN = ["home", "names", "trust"];
+
+// On a narrow screen the ribbons stay below the text.
+const settle = () => {
+  const text = document.querySelector(".view:not([hidden])");
+  strands.below(text.offsetTop + text.offsetHeight + 20);
+};
+
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 let turn = 0;
 
@@ -60,18 +71,25 @@ async function show(name) {
   clearInterval(timer);
   const [from, to] = [view, name].map((v) => document.querySelector(`[data-view="${v}"]`));
   view = name;
-  strands.pose(POSE[name]);
-  $("more").hidden = name !== "home";
-  $("leave").hidden = !current && !["file", "join"].includes(name);
+  const session = !OPEN.includes(name);
+  reel.lock(session);
+  $("strands").hidden = !session;
+  if (session) strands.pose(POSE[name]);
+  $("leave").hidden = !current && name !== "file";
+  for (const tab of document.querySelectorAll("[data-tab]")) {
+    tab.disabled = Boolean(current || savedUrl);
+    if (tab.dataset.tab === (session ? "home" : name)) tab.setAttribute("aria-current", "page");
+    else tab.removeAttribute("aria-current");
+  }
   if (from !== to && !reduced.matches) {
     from.classList.add("leaving");
-    await pause(160);
+    await pause(200);
   }
-  from.classList.remove("leaving");
+  for (const part of document.querySelectorAll(".leaving")) part.classList.remove("leaving");
   if (mine !== turn) return;
   for (const v of document.querySelectorAll(".view")) v.hidden = v !== to;
-  scrollTo(0, 0);
-  strands.below(to.getBoundingClientRect().bottom + 28);
+  $("panel").scrollTop = 0;
+  settle();
   const heading = to.querySelector("h1, h2");
   heading.focus({ preventScroll: true }); // never a button: an early Enter must do nothing
 }
@@ -107,6 +125,7 @@ function fail(error) {
     $("failed-text").textContent = "The whole file left this tab, but their answer never came back.";
     $("failed-outcome").textContent = "Ask them whether they have it before you send it again.";
   }
+  strands.file(false);
   show("failed");
 }
 
@@ -167,6 +186,7 @@ function makeView(sending) {
     askSafetyCode,
     started(file) {
       start = performance.now();
+      strands.file(true);
       $("transfer-title").textContent = sending ? "Sending" : "Receiving";
       $("transfer-name").textContent = file ? file.name : "";
       if (!file || sending) {
@@ -185,6 +205,7 @@ function makeView(sending) {
 
 async function exchange(sending, work) {
   const access = secret();
+  strands.file(sending); // the receiver has nothing to show yet
   const mine = (current = new Exchange({
     base: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`,
     access,
@@ -233,6 +254,7 @@ function choose(file) {
     return;
   }
   chosen = file;
+  strands.file(true);
   $("file-name").textContent = file.name;
   $("file-size").textContent = size(file.size);
   show("file");
@@ -244,21 +266,37 @@ function home() {
   $("save").removeAttribute("href");
   chosen = null;
   $("picker").value = "";
+  $("room-input").value = $("join-error").textContent = "";
   loadStats();
-  show("home");
+  return show("home");
 }
 
-$("go-send").onclick = $("change-file").onclick = () => $("picker").click();
+for (const button of document.querySelectorAll("#go-send, #change-file, #choose")) {
+  button.onclick = () => $("picker").click();
+}
 $("picker").onchange = (e) => {
   choose(e.target.files[0]);
   e.target.value = "";
 };
 $("create-room").onclick = () => exchange(true, (x) => x.send(chosen));
-$("go-receive").onclick = () => {
-  $("join-error").textContent = "";
-  $("room-input").value = "";
-  show("join").then(() => $("room-input").focus());
-};
+
+// The dashboard, from anywhere on the page. A running session or an unsaved file always stays.
+async function open(name = "home") {
+  reel.go(CHAPTER.dashboard);
+  if (!current && !savedUrl && view !== name) await (name === "home" ? home() : show(name));
+}
+$("go-dashboard").onclick = () => open();
+$("go-receive").onclick = () => open().then(() => {
+  $("panel").scrollTop = $("join-form").offsetTop - 16; // on a phone it is below the other card
+  $("room-input").focus({ preventScroll: true });
+});
+for (const button of document.querySelectorAll("[data-open]")) button.onclick = () => open(button.dataset.open);
+for (const tab of document.querySelectorAll("[data-tab]")) tab.onclick = () => open(tab.dataset.tab);
+for (const button of document.querySelectorAll("[data-go]")) {
+  button.onclick = () => OPEN.includes(view) && reel.go(CHAPTER[button.dataset.go]);
+}
+$("go-account").onclick = () => $("account").showModal();
+$("account").onclose = () => $("account").returnValue && open();
 $("room-input").oninput = (e) => { // 739412 becomes 739-412 while typing at the end
   const digits = e.target.value.replace(/\D/g, "").slice(0, 6);
   if (e.target.selectionStart === e.target.value.length) {
@@ -291,7 +329,7 @@ $("leave").onclick = () => (current ? current.cancel() : home());
 for (const button of document.querySelectorAll(".again")) button.onclick = home;
 $("brand").onclick = (e) => {
   e.preventDefault();
-  if (!current && !savedUrl) home(); // never lose a transfer or an unsaved file to a stray click
+  if (!current && !savedUrl) home().then(() => reel.go(CHAPTER.start)); // never lose a transfer or an unsaved file to a stray click
 };
 
 let depth = 0;
@@ -320,27 +358,23 @@ $("save").onclick = () => say("Saving");
 async function loadStats() {
   try {
     const stats = await (await fetch("/api/stats")).json();
-    $("stats").hidden = stats.status === "off";
-    $("stats-on").hidden = stats.status !== "ok";
+    $("kept").hidden = stats.status === "off";
+    $("stats").hidden = stats.status !== "ok";
     $("stats-off").hidden = stats.status === "ok";
     if (stats.status !== "ok") return;
     $("stat-total").textContent = stats.total;
     $("stat-finished").textContent = stats.outcomes.finished;
     $("stat-recent").textContent = stats.recent;
   } catch {
-    $("stats").hidden = true;
+    $("stats").hidden = $("kept").hidden = true;
   }
 }
 
-const keepBelow = () => {
-  const text = document.querySelector(".view:not([hidden])");
-  if (!text.getAnimations().length) strands.below(text.getBoundingClientRect().bottom + scrollY + 28);
-};
-addEventListener("resize", keepBelow);
+addEventListener("resize", settle);
 
 async function start() {
   loadStats();
-  document.fonts.ready.then(() => setTimeout(keepBelow, 600)); // after the entrance animation
+  document.fonts.ready.then(settle);
   const problem = await browserProblem();
   if (problem) {
     fail(new VaultError(problem));

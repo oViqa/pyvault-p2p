@@ -187,6 +187,17 @@ branch `web-client`.
 | Frame rate of the first page | 60 FPS, no slow frame in 240 (headless Chrome) |
 | Frame rate while receiving 30 to 40 MiB on loopback | mostly 60 FPS, single frames up to 150 ms |
 
+**After the redesign of the pages, same day, same computer** (CPython 3.12 only; 3.11 and pip-audit were
+not rerun, no dependency and no Python source changed):
+
+| Check | Result |
+|---|---|
+| All Python tests, in parallel parts (slow, browser and MongoDB tests included) | PASS: 469 (29 browser + 202 + 238) |
+| JavaScript tests, ruff check, ruff format, mypy, bandit | PASS |
+| Every screen at 1440 x 860 and 390 x 800, and with reduced motion at 1440 x 860 | looked at in screenshots, by Claude Code |
+| Frame rate of the film at 8 places, headless Chrome **without a graphics card**, smallest picture | 57 to 61 FPS at five places; 42 on the title, 19 and 15 in the room-code part |
+| Frame rate of the film on a real graphics card | not measured |
+
 Found and fixed on the way: statistics stopped at the second start, because the restricted database
 user may not change collection rules. The tests now use the same restricted user.
 
