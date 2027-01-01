@@ -5,10 +5,10 @@ before it is tagged `v0.1.0-cli`.
 
 **Two versions of the website, 1 Jan 2027:** branch `v1` has the first design (ribbons), branch `v2` the one with light
 fibres and a dashboard. Both have the same service and the same security fixes: bounded idle connections, visitor
-addresses behind Cloudflare, a safety code that the sender must type, a warning on received files
+addresses behind Cloudflare, a safety code that the sender must type, a warning on received files, and all findings of the review of 1 Jan 2027
 ([security_review.md](security_review.md)). Both can run on Vercel (`app.py`, `vercel.json`).
 
-Last passing commands on CPython 3.12, Linux (WSL2): all `pytest` tests in parallel parts (487 on `v1`, 490 on `v2`),
+Last passing commands on CPython 3.12, Linux (WSL2): all `pytest` tests in parallel parts (495 on `v1`, 499 on `v2`),
 JavaScript tests, ruff, mypy, bandit, pip-audit, and a local `vercel build`. Python 3.11 and Windows not rerun.
 
 **Online since 1 Jan 2027** (Vercel, free plan): <https://p2p-vault-v1.vercel.app> from branch `v1` and
