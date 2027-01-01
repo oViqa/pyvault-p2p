@@ -8,6 +8,23 @@ const REPLY_MS = 10_000;
 const PAIRING_MS = 305_000;
 const PATH_MS = 15_000;
 const RELAY_READY_MS = 65_000;
+// A host like Vercel can run several copies of the service, which do not share their rooms. The
+// wrong copy says so, and a new connection can reach another one. As in config.py.
+const JOIN_TRIES = 12;
+const RELAY_TRIES = 24;
+const RETRY_MS = 300;
+
+export async function untilRightInstance(tries, attempt, pause = RETRY_MS) {
+  for (;;) {
+    try {
+      return await attempt();
+    } catch (e) {
+      if (e.detail !== "wrong_instance") throw e;
+      if (--tries < 1) throw new VaultError("service", "room_unavailable");
+    }
+    await new Promise((r) => setTimeout(r, pause));
+  }
+}
 
 const FIELDS = {
   registered: { room: (v) => /^[0-9]{6}$/.test(v), expires_in: Number.isFinite },
@@ -56,11 +73,18 @@ export class RelayTransport {
     this.#channel = channel;
   }
 
-  static async open(base, token, track) {
-    const channel = track(await Channel.open(`${base}/relay`, { inboxLimit: 4 * MAX_BODY_SIZE }));
-    await channel.send(JSON.stringify({ v: 1, type: "relay_auth", token }));
-    parseService(await channel.receive(RELAY_READY_MS), "relay_ready");
-    return new RelayTransport(channel);
+  static open(base, token, track) {
+    return untilRightInstance(RELAY_TRIES, async () => {
+      const channel = track(await Channel.open(`${base}/relay`, { inboxLimit: 4 * MAX_BODY_SIZE }));
+      try {
+        await channel.send(JSON.stringify({ v: 1, type: "relay_auth", token }));
+        parseService(await channel.receive(RELAY_READY_MS), "relay_ready");
+      } catch (e) {
+        channel.close();
+        throw e;
+      }
+      return new RelayTransport(channel);
+    });
   }
 
   allow(bytes) {
@@ -130,10 +154,17 @@ export async function hostRoom({ base, access, track, onRoom, onPaired }) {
 }
 
 export async function joinRoom({ base, access, track, room, onPaired }) {
-  const sig = await signal(base, track);
+  const { sig, pair } = await untilRightInstance(JOIN_TRIES, async () => {
+    const sig = await signal(base, track);
+    try {
+      await sig.send("join", { room, caps: ["relay"], ...(access ? { access } : {}) });
+      return { sig, pair: await sig.read("paired", REPLY_MS) };
+    } catch (e) {
+      sig.close();
+      throw e;
+    }
+  });
   try {
-    await sig.send("join", { room, caps: ["relay"], ...(access ? { access } : {}) });
-    const pair = await sig.read("paired", REPLY_MS);
     onPaired();
     const token = needToken(pair);
     await sig.send("path", { path: "relay" });

@@ -91,12 +91,16 @@ class SecureSession:
     ) -> tuple[MsgType, bytes]:
         """Return the next authenticated record; its type must be in ``expected``.
 
-        An ABORT raises PeerAbortedError, so it can never be mistaken for data.
+        An ABORT raises PeerAbortedError, so it can never be mistaken for data. Every failure
+        closes the session, except a cancellation: then the caller still has to tell the peer
+        with ``abort``, which closes it.
         """
         if not self._confirmed or MsgType.SAS_CONFIRM in expected:
             raise ProtocolError("record type not allowed in this state")
         try:
             return await self._receive(expected, timeout)
+        except asyncio.CancelledError:
+            raise
         except BaseException:
             await self.close()
             raise
@@ -120,6 +124,9 @@ class SecureSession:
             if t not in expected:
                 raise ProtocolError("unexpected record type")
             return t, plaintext
+        except asyncio.CancelledError:  # maybe in the middle of a frame: never read again
+            self._opener.destroy()
+            raise
         except BaseException:
             self._drop_keys()
             raise

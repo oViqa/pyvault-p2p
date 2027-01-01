@@ -5,8 +5,9 @@ connections, so a small adapter gives the rendezvous and the relay the few metho
 Nothing else differs: same rooms, tokens, limits, pages and headers.
 
 Limits of this kind of hosting:
-* Rooms live in the memory of one instance. The host may start a second one, and then two people
-  do not find each other: the room "isn't open". Nothing unsafe happens, they try again.
+* Rooms live in the memory of one instance, and the host may run several. An instance that does not
+  know a room or a token says so (``wrong_instance``), and the client connects again until it
+  reaches the right one, a limited number of times.
 * The host cuts a connection at the maximum duration of a function (``vercel.json``).
 * The host reads a whole message before it gives it to us, and answers pings itself: the limits on
   message size before reading and on ping floods are its job.
@@ -52,7 +53,7 @@ Send = Callable[[MutableMapping[str, Any]], Awaitable[None]]
 VISITOR_HEADER = b"x-real-ip"
 # The host cuts every connection after 300 s. Rooms end before that, so that somebody who joins at
 # the last moment still has time to connect, and a room that nobody joins says that it expired.
-VERCEL_LIMITS = replace(PUBLIC_DEMO_LIMITS, room_lifetime_s=290.0)
+VERCEL_LIMITS = replace(PUBLIC_DEMO_LIMITS, room_lifetime_s=290.0, several_instances=True)
 HOST_VARIABLES = ("VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_BRANCH_URL", "VERCEL_URL")
 
 

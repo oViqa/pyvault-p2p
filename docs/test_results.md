@@ -192,8 +192,8 @@ not rerun):
 
 | Check | Result |
 |---|---|
-| All Python tests, in parallel parts (slow, browser and MongoDB tests included) | PASS: 500 (36 browser + 26 + 438), with the 5-minute room code and the sharper picture |
-| The same suite run again by another Claude Code session | 499 of 500, see the known defect below |
+| All Python tests, in parallel parts (slow, browser and MongoDB tests included) | PASS: 504 (36 browser + 26 + 442), after the two fixes below |
+| The same suite run again by another Claude Code session | 499 of 500, before the fix of the exit code below |
 | JavaScript tests, ruff check, ruff format, mypy, bandit | PASS |
 | Every screen at 1440 x 860 and 390 x 800, and with reduced motion at 1440 x 860 | looked at in screenshots, by Claude Code |
 | Frame rate of the film at 8 places, headless Chrome **without a graphics card**, smallest picture | 57 to 61 FPS at five places; 42 on the title, 19 and 15 in the room-code part |
@@ -216,15 +216,21 @@ Both sides of every transfer ran on one computer, so this is not a test between 
 | A few minutes later, without any change | PASS: 14 of 14 on v2 and 9 of 9 on v1, one Chrome transfer of 5 MiB on each included |
 | Joining a room that is 4 min 47 s old, 5 MiB | PASS on both sites |
 | Nobody joins | PASS on both sites: `expired` after 290 s |
-| Three rooms opened at the same moment on each site | **4 of 6 transfers failed** (`bad_relay_message`, `room_unavailable`). Same probable cause: two instances |
+| Three rooms opened at the same moment on each site | **4 of 6 transfers failed** (`bad_relay_message`, `room_unavailable`). Same cause: several instances |
+| The same after the fix (the client connects again) | PASS: 15 of 15 on v2 and 12 of 12 on v1, each in at most 5.4 s, with 51 and 44 reconnections |
+| Chrome to Chrome, 5 MiB, and five command-line transfers on each site, after the fix | PASS: 12 of 12 |
 | Join limit with a different false `X-Real-IP` in each request | the false addresses are ignored: `rate_limited` after 20 joins |
 | Strict headers and HTTPS | present on both |
 
-## Known defect
+## Two defects fixed on 1 Jan 2027
 
-After Ctrl+C on the receiver, the sender sometimes ends with exit code 4 (relay connection closed) instead of 5 (stopped by
-the other side): 1 time in 48 repeats of `test_interrupted_commands[receiver-exit_codes2]`. No partial file was left in
-any of them. Probable cause, not confirmed: the relay closes before the sender has read the last message. Not fixed.
+* **Exit code after Ctrl+C on the receiver.** The sender sometimes ended with 4 (connection lost) instead of 5 (stopped by the
+  other side): 1 time in 48 repeats. When Ctrl+C arrived between two pieces, the receiver closed its session before it could
+  send ABORT. `test_cancelled_while_waiting_still_tells_the_peer` fails on the old code and passes now. The command-line case
+  passed 14 times out of 14 after the change.
+* **Two people on two copies of the service (Vercel).** Rooms are not shared between copies, so some transfers failed (table
+  above). The client now connects again until it reaches the right copy. `test_two_people_on_two_instances_find_each_other`
+  reproduces it with two copies behind a random router.
 
 ## Not run
 

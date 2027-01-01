@@ -8,16 +8,14 @@ fibres and a dashboard. Both have the same service and the same security fixes: 
 addresses behind Cloudflare, a safety code that the sender must type, a warning on received files, and all findings of the review of 1 Jan 2027
 ([security_review.md](security_review.md)). Both can run on Vercel (`app.py`, `vercel.json`).
 
-Last passing commands on CPython 3.12, Linux (WSL2): all `pytest` tests in parallel parts (496 on `v1`, 500 on `v2`),
+Last passing commands on CPython 3.12, Linux (WSL2): all `pytest` tests in parallel parts (500 on `v1`, 504 on `v2`),
 JavaScript tests, ruff, mypy, bandit, pip-audit, and a local `vercel build`. Python 3.11 and Windows not rerun.
 
 **Room code valid for 5 minutes, 1 Jan 2027:** it was 2 minutes. On Vercel it is 4 min 50 s, because Vercel cuts every
 connection at 5 minutes.
 
-**Known limits, 1 Jan 2027** (details in [test_results.md](test_results.md)): Vercel sometimes runs two instances, seen after a
-deployment and when several rooms open at the same moment. Then two people may not find each other, or the connection stops
-before the safety code: wait a minute and create a new room.
-After Ctrl+C on the receiver, the sender rarely ends with exit code 4 instead of 5.
+**Fixed on 1 Jan 2027** (details in [test_results.md](test_results.md)): two people could miss each other when Vercel ran several
+copies of the service, and after Ctrl+C on the receiver the sender sometimes ended with exit code 4 instead of 5.
 
 **Online since 1 Jan 2027** (Vercel, free plan): <https://p2p-vault-v1.vercel.app> from branch `v1` and
 <https://p2p-vault-v2.vercel.app> from branch `v2`. Both ask for the access secret (`PYVAULT_DEMO_SECRET` in `.env`).

@@ -14,13 +14,14 @@ relay that stores nothing.** Written in Python with `asyncio`, `websockets` and 
 with a website in plain JavaScript.
 
 [**Live site**](https://p2p-vault-v2.vercel.app) (asks for an access secret) ·
+[**GitHub**](https://github.com/oViqa/pyvault-p2p) ·
 [Install](#install) · [Command line](#send-a-file-one-machine) · [Protocol](docs/protocol.md) ·
 [Threat model](docs/threat_model.md) · [Tests](docs/test_results.md)
 
 ![Home page of the website: Send a file. Only they can open it.](docs/images/home.webp)
 
 > **Academic prototype, not production software.** ENSA cybersecurity project, 2026-2027. It has had AI
-> security reviews, never a professional audit. 500 automated tests pass. See [what works today](#what-works-today).
+> security reviews, never a professional audit. 504 automated tests pass. See [what works today](#what-works-today).
 
 ## The website
 

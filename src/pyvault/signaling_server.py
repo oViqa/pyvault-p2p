@@ -47,6 +47,7 @@ from .config import (
     RELAY_PATH,
     SIGNAL_PATH,
     SIGNAL_VERSION,
+    WRONG_INSTANCE,
     ServerLimits,
 )
 from .exceptions import UsageError
@@ -382,7 +383,8 @@ class Rendezvous:
         room = self.rooms.get(code)
         # Atomic check-and-claim: no await between the lookup and the claim.
         if room is None or room.paired.is_set():
-            raise BadMessage("room_unavailable")
+            several = self.limits.several_instances
+            raise BadMessage(WRONG_INSTANCE if several else "room_unavailable")
         del self.rooms[code]  # consumed: the code can never be joined again
         room.receiver = Peer(conn, caps)
         tokens = None

@@ -38,6 +38,12 @@ MAX_CONNECTIONS_PER_ADDRESS = 32  # never applied to loopback, which a tunnel sh
 MAX_PENDING_HANDSHAKES = 64  # open sockets that have not finished the WebSocket handshake
 OPEN_TIMEOUT_S = 5.0  # for that handshake
 FIRST_MESSAGE_TIMEOUT_S = 5.0  # then for the first message, on /signal and on /relay
+# A host like Vercel can run several copies of the service, which do not share their rooms. A client
+# that reaches the wrong copy gets this code and connects again, a limited number of times.
+WRONG_INSTANCE = "wrong_instance"
+JOIN_TRIES = 12
+RELAY_TRIES = 24
+RETRY_DELAY_S = 0.3
 RATE_WINDOW_S = 60.0
 MAX_REGISTER_PER_WINDOW = 10
 MAX_JOIN_PER_WINDOW = 20
@@ -96,6 +102,7 @@ class ServerLimits:
     relay_session_lifetime_s: float = RELAY_SESSION_LIFETIME_S
     relay_byte_cap: int = DEFAULT_RELAY_BYTE_CAP
     max_relay_sessions: int = MAX_CONCURRENT_RELAY_SESSIONS
+    several_instances: bool = False  # True: an unknown room or token may belong to another copy
 
 
 PUBLIC_DEMO_LIMITS = ServerLimits(

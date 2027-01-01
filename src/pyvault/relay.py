@@ -35,6 +35,7 @@ from .config import (
     FIRST_MESSAGE_TIMEOUT_S,
     RELAY_TOKEN_BYTES,
     SIGNAL_VERSION,
+    WRONG_INSTANCE,
     ServerLimits,
 )
 from .exceptions import ProtocolError
@@ -71,6 +72,10 @@ class SessionSummary:
     outcome: str  # finished: a result record went through; cut: by a limit or bad data; stopped
     bytes_relayed: int
     seconds: float
+
+
+class UnknownTokenError(ProtocolError):
+    """Never issued here, already used, or expired."""
 
 
 OnEnd = Callable[[SessionSummary], None]
@@ -176,6 +181,9 @@ class RelayRegistry:
                 code = exc.code if isinstance(exc, SessionLimit) else "session_expired"
                 error: dict[str, object] = {"type": "error", "code": code}
                 await asyncio.gather(*(_send(leg, error) for leg in sess.legs.values()))
+        except UnknownTokenError:
+            code = WRONG_INSTANCE if self.limits.several_instances else "bad_relay_message"
+            await _send(conn, {"type": "error", "code": code})
         except (ProtocolError, ValueError, RecursionError):
             await _send(conn, {"type": "error", "code": "bad_relay_message"})
         except TimeoutError:
@@ -226,7 +234,7 @@ class RelayRegistry:
         self._purge()
         entry = self._tokens.pop(msg["token"], None)  # single use
         if entry is None:
-            raise ProtocolError("unknown or expired token")
+            raise UnknownTokenError("unknown or expired token")
         sess, role = entry
         if role in sess.legs or sess.done.is_set():
             raise ProtocolError("leg already joined")

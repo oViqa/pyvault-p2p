@@ -37,6 +37,10 @@ class SignalingError(ConnectivityError):
     """Rendezvous refused or failed (expired room, rate limit, bad message)."""
 
 
+class WrongInstanceError(SignalingError):
+    """This copy of the service does not know the room or the token. Another copy might."""
+
+
 class ProtocolError(PyVaultError):
     """Malformed, oversized, unknown or out-of-state frame. Terminates the session."""
 

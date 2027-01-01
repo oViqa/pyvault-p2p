@@ -121,7 +121,7 @@ METADATA; the sender then stops. A zero-byte file has zero chunks and the SHA-25
 | paired | server → both | `peer_caps`, `relay_token` (role-specific or null), plus `candidates` to R |
 | path | R → server → S | `path` ∈ {direct, relay} |
 | leave | either | (none) |
-| error | server → client | `code`: bad_message, unsupported_version, unexpected_type, too_large, access_denied, rate_limited, server_busy, room_unavailable, expired, timeout, too_many_messages |
+| error | server → client | `code`: bad_message, unsupported_version, unexpected_type, too_large, access_denied, rate_limited, server_busy, room_unavailable, wrong_instance, expired, timeout, too_many_messages |
 
 Defaults: a room lives 300 s unpaired (290 s on Vercel, which cuts every connection at 300 s), there are at most 64 rooms, and each address may make
 10 registers and 20 joins per 60 s (the rate table tracks at most 1 024 addresses; an IPv6 address counts as its /64). Wrong demo
@@ -136,6 +136,11 @@ room is deleted immediately (consumed). A paired session lasts at most 30 min, a
 may forward at most 8 control messages. The server revokes the relay tokens when the
 receiver chooses `direct`, or when the pairing ends, unless a relay leg is already connected. Unknown
 or used codes all return the same `room_unavailable`.
+
+**Several instances.** A host like Vercel can run several copies of the service, which do not share rooms. There, an unknown
+room on `/signal` and an unknown token on `/relay` get `wrong_instance` instead. The client closes that connection and opens a
+new one, which can reach another copy: at most 12 times to join and 24 times for the relay, 0.3 s apart. Each join still
+counts for the rate limit. This happens before any handshake byte. `pyvault serve` never sends this code.
 
 Each send and close of the server waits at most 5 s. A connection (`/signal` or `/relay`) with more
 than 262 260 bytes of unread output is cut. Clients do not trust the server's texts: a room code must
