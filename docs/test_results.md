@@ -190,6 +190,18 @@ branch `web-client`.
 Found and fixed on the way: statistics stopped at the second start, because the restricted database
 user may not change collection rules. The tests now use the same restricted user.
 
+## The website on Vercel, 1 Jan 2027
+
+Both sides of every transfer ran on one computer, so this is not a test between two people or two networks.
+
+| Check | Result |
+|---|---|
+| Chrome to Chrome, 5 MiB, on each site | PASS: equal SHA-256, 6.0 s (v1) and 12.7 s (v2), no script error |
+| Chrome to Chrome, 50 MiB, v2 | PASS: equal SHA-256, 82 s |
+| Command-line engine to itself, 1 MiB, 5 times on each site | PASS, 10 of 10: no pair landed on two instances |
+| Join limit with a different false `X-Real-IP` in each request | the false addresses are ignored: `rate_limited` after 20 joins |
+| Strict headers and HTTPS | present on both |
+
 ## Not run
 
 | Case | Status | Reason |
