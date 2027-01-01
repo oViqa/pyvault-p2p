@@ -31,6 +31,7 @@ from websockets.exceptions import ConnectionClosedError
 
 from .config import (
     DEMO_SECRET_ENV,
+    JOIN_TRIES,
     MAX_FRAME_SIZE,
     MAX_SIGNAL_MESSAGE,
     MIN_SECRET_LEN,
@@ -53,7 +54,13 @@ Send = Callable[[MutableMapping[str, Any]], Awaitable[None]]
 VISITOR_HEADER = b"x-real-ip"
 # The host cuts every connection after 300 s. Rooms end before that, so that somebody who joins at
 # the last moment still has time to connect, and a room that nobody joins says that it expired.
-VERCEL_LIMITS = replace(PUBLIC_DEMO_LIMITS, room_lifetime_s=290.0, several_instances=True)
+# One wrong code costs JOIN_TRIES joins, so the limit allows ten wrong codes per minute.
+VERCEL_LIMITS = replace(
+    PUBLIC_DEMO_LIMITS,
+    room_lifetime_s=290.0,
+    several_instances=True,
+    max_join_per_window=10 * JOIN_TRIES,
+)
 HOST_VARIABLES = ("VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_BRANCH_URL", "VERCEL_URL")
 
 

@@ -140,7 +140,7 @@ or used codes all return the same `room_unavailable`.
 **Several instances.** A host like Vercel can run several copies of the service, which do not share rooms. There, an unknown
 room on `/signal` and an unknown token on `/relay` get `wrong_instance` instead. The client closes that connection and opens a
 new one, which can reach another copy: at most 12 times to join and 24 times for the relay, 0.3 s apart. Each join still
-counts for the rate limit. This happens before any handshake byte. `pyvault serve` never sends this code.
+counts for the rate limit, which is 120 per minute there instead of 20: ten wrong codes. This happens before any handshake byte. `pyvault serve` never sends this code.
 
 Each send and close of the server waits at most 5 s. A connection (`/signal` or `/relay`) with more
 than 262 260 bytes of unread output is cut. Clients do not trust the server's texts: a room code must

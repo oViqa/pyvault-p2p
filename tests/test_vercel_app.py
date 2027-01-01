@@ -206,8 +206,9 @@ async def test_two_people_on_two_instances_find_each_other(two_instances, tmp_pa
 
 async def test_a_wrong_code_still_ends_with_a_clear_answer(two_instances) -> None:
     assert (await ask_room(two_instances[1]))["code"] == "wrong_instance"
-    with pytest.raises(WrongInstanceError, match="room_unavailable"):
-        await join_session(two_instances[1], "000000", "auto", [], SECRET, quiet)
+    for _ in range(8):  # typing mistakes must not end in "rate_limited"
+        with pytest.raises(WrongInstanceError, match="room_unavailable"):
+            await join_session(two_instances[1], "000000", "auto", [], SECRET, quiet)
 
 
 async def test_an_unknown_relay_token_ends_too(two_instances) -> None:
