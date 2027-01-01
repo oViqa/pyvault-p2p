@@ -126,7 +126,7 @@ METADATA; the sender then stops. A zero-byte file has zero chunks and the SHA-25
 Defaults: a room lives 120 s unpaired, there are at most 64 rooms, and each address may make
 10 registers and 20 joins per 60 s (the rate table tracks at most 1 024 addresses; an IPv6 address counts as its /64). Wrong demo
 secrets are counted separately (10 per 60 s, then `rate_limited`), and a right secret is never refused
-because of them. Requests with an `Origin` header (web pages) get HTTP 403. The whole
+because of them. Requests with an `Origin` header (web pages) get HTTP 403, unless `serve --web` lists that exact origin. The whole
 service accepts at most 256 open WebSockets, else `server_busy`. Clients send `access` only over
 `wss://` or to loopback. A joined
 room is deleted immediately (consumed). A paired session lasts at most 30 min, and each peer

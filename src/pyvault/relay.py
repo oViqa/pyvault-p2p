@@ -32,7 +32,7 @@ from websockets.exceptions import ConnectionClosed
 
 from .config import CLOSE_TIMEOUT_S, RELAY_TOKEN_BYTES, SIGNAL_VERSION, ServerLimits
 from .exceptions import ProtocolError
-from .protocol import decode_frame
+from .protocol import MsgType, decode_frame
 
 log = logging.getLogger("pyvault.relay")
 AUTH_TIMEOUT_S = 10.0
@@ -58,6 +58,18 @@ async def close_ws(ws: Connection) -> None:
         ws.transport.abort()  # no effect if already closed
 
 
+@dataclass(frozen=True)
+class SessionSummary:
+    """All that is kept about a session: no address, token, room or time."""
+
+    outcome: str  # finished: a result record went through; cut: by a limit or bad data; stopped
+    bytes_relayed: int
+    seconds: float
+
+
+OnEnd = Callable[[SessionSummary], None]
+
+
 @dataclass
 class RelaySession:
     sid: int
@@ -67,11 +79,15 @@ class RelaySession:
     done: asyncio.Event = field(default_factory=asyncio.Event)
     bytes_forwarded: int = 0
     last_activity: float = 0.0
+    started: float = 0.0
+    outcome: str = "stopped"
 
 
 class RelayRegistry:
-    def __init__(self, limits: ServerLimits, clock: Clock = time.monotonic) -> None:
-        self.limits, self.clock = limits, clock
+    def __init__(
+        self, limits: ServerLimits, clock: Clock = time.monotonic, on_end: OnEnd | None = None
+    ) -> None:
+        self.limits, self.clock, self._on_end = limits, clock, on_end
         self._tokens: dict[str, tuple[RelaySession, str]] = {}
         self._sessions: dict[int, RelaySession] = {}
         self._next = 0
@@ -132,7 +148,7 @@ class RelayRegistry:
             sess, role = self._admit(raw)
             sess.legs[role] = conn
             if len(sess.legs) == 2:
-                sess.last_activity = self.clock()
+                sess.last_activity = sess.started = self.clock()
                 sess.both.set()
             remaining = self.limits.relay_token_lifetime_s - (self.clock() - sess.issued)
             try:
@@ -146,7 +162,11 @@ class RelayRegistry:
             try:
                 async with asyncio.timeout(self.limits.relay_session_lifetime_s):
                     await self._pump(sess, conn, other)
+            except ProtocolError:
+                sess.outcome = "cut"
+                raise
             except (SessionLimit, TimeoutError) as exc:
+                sess.outcome = "cut"
                 code = exc.code if isinstance(exc, SessionLimit) else "session_expired"
                 error: dict[str, object] = {"type": "error", "code": code}
                 await asyncio.gather(*(_send(leg, error) for leg in sess.legs.values()))
@@ -161,8 +181,15 @@ class RelayRegistry:
                 sess.done.set()
                 for leg in list(sess.legs.values()):
                     await close_ws(leg)  # either leg leaving closes both
-                self._sessions.pop(sess.sid, None)
+                self._end(sess)
             await close_ws(conn)
+
+    def _end(self, sess: RelaySession) -> None:
+        """Free the slot. Both legs come here; only the first one reports the session."""
+        first = self._sessions.pop(sess.sid, None) is not None
+        if first and self._on_end is not None and sess.both.is_set():
+            seconds = self.clock() - sess.started
+            self._on_end(SessionSummary(sess.outcome, sess.bytes_forwarded, seconds))
 
     def _admit(self, raw: str | bytes) -> tuple[RelaySession, str]:
         if not isinstance(raw, str) or len(raw) > 512:
@@ -202,7 +229,9 @@ class RelayRegistry:
                 continue  # re-check: the other direction may have been active
             if isinstance(msg, str):
                 raise ProtocolError("text after relay admission")
-            decode_frame(msg)  # exact internal length and type-size consistency
+            body = decode_frame(msg)  # exact internal length and type-size consistency
+            if body[0] == MsgType.TRANSFER_RESULT and sess.outcome == "stopped":
+                sess.outcome = "finished"  # the type is visible; what it says is encrypted
             sess.bytes_forwarded += len(msg)
             if sess.bytes_forwarded > self.limits.relay_byte_cap:
                 raise SessionLimit("byte_cap")

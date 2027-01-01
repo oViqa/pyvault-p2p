@@ -49,7 +49,35 @@ Human channel (in person or by phone): the users compare the SAS. Assumed authen
 | downgrade | No negotiation. Version and suite are in TH, which is part of the AAD. |
 | memory exhaustion | Length validated before the read. Bounded queues (websockets max_queue = 4). One chunk in flight. The service cuts a connection with more than 262 260 bytes of unread output (`test_ping_flood_cannot_grow_the_write_buffer`). |
 | disk exhaustion | Free-space preflight with a margin. A disk-full error deletes the `.part`. |
-| abuse of a public demo | Access secret in the first message, 64 MiB and 30 min per relay session, 2 sessions, rate limits, browser origins refused, short tunnel lifetime. Guessing the secret is prevented by its length (20 characters or more), not by the limiter. |
+| abuse of a public demo | Access secret in the first message, 64 MiB and 30 min per relay session, 2 sessions, rate limits, only listed browser origins, short tunnel lifetime. Guessing the secret is prevented by its length (20 characters or more), not by the limiter. |
+
+## The website changes who must be trusted
+
+Added on 1 Jan 2027 (ADR-005). With the command line, each person installs the code once. With the
+website, **the host sends the code at every visit**.
+
+| | Command line | Website on this computer | Website through a tunnel or a host |
+|---|---|---|---|
+| Who supplies the code | you | you | the host, and whoever ends TLS in front of it |
+| Can the service read files or fake the code? | no | no | **yes, by changing the page** |
+
+Comparing safety codes finds somebody in the *middle*. A dishonest page is at the *end*: it can show
+matching codes and still leak the file. HTTPS does not help if the host or the tunnel is the
+attacker. Visitors have no practical way to check the page. The page says this openly.
+
+| Threat to the website | Control | Evidence | Residual risk |
+|---|---|---|---|
+| Changed JavaScript from the host or tunnel | run it on your own computer, or use the command line | none | **not solved for a hosted page** |
+| Script injection through a file name or an error | `textContent` only, strict CSP, Trusted Types, no inline code | `test_page_has_no_inline_code_and_no_html_sinks` | a bug in our own code |
+| Another website uses the service | exact origin list | `test_only_the_exact_origin_may_connect` | programs outside a browser can send any origin |
+| Reading server files through a URL | fixed dictionary of paths | `test_only_listed_paths_exist` | none known |
+| Approval by accident | answers inactive for 0.9 s, no default button | `test_an_early_enter_key_does_not_approve` | people who click without comparing |
+| Memory exhaustion in the tab | 50 MiB limit on announced and received data, bounded inbox | `exchange.test.mjs`, `test_too_large_files` | the tab can be closed by the browser |
+| Plaintext left behind | memory only, no browser storage | `test_page_has_no_inline_code_and_no_html_sinks` | swap, crash reports, the browser's download folder |
+| Statistics identify someone | day, outcome, size range and seconds only, refused otherwise | `test_record_totals_and_database_rules` | with very few sessions, somebody who knows the day could guess who it was |
+
+Lost in a browser, compared with the command line: private file permissions, flushing to disk, the
+guarantee of never overwriting (the browser decides), and the direct path.
 
 ## Assumptions
 

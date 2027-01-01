@@ -51,7 +51,8 @@ The service never sees keys, file names, sizes or contents. The relay only forwa
 | File transfer, `send` / `receive`: no overwriting, saved only after SHA-256 check | ✅ works on one machine and between two networks |
 | Memory below 50 MB per peer (files up to 2 100 MiB, Linux and Windows) | ✅ measured 23 Dec |
 | Opt-in local history (`--history`, `pyvault history list`), without names, codes or addresses | ✅ implemented and tested |
-| Graphical interface | not included |
+| Website (`serve --web`): browser to browser, and browser with the command line, up to 50 MiB | ✅ works on one machine in Chrome. Other browsers and two networks: ⏳ not verified |
+| Anonymous session statistics in MongoDB (`--stats`) | ✅ implemented and tested |
 
 ## Install
 
@@ -63,6 +64,18 @@ cd pyvault-p2p
 uv sync --locked
 uv run pyvault --version        # pyvault 0.1.0
 ```
+
+## Use the website
+
+```bash
+scripts/web_demo.sh             # website and MongoDB, on http://localhost:8765/
+```
+
+Open it in two windows, send in one and receive in the other. Setup, use between two computers and
+what the database stores: [docs/web_guide.md](docs/web_guide.md).
+
+**Know the limit:** whoever hosts the page chooses the code that encrypts your file. Comparing safety
+codes cannot detect a dishonest page. On your own computer that is you.
 
 ## Send a file (one machine)
 

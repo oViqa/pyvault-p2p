@@ -1,6 +1,12 @@
 # Status and handoff
 
-Updated: 1 Jan 2027. The two-network test passed. The final archive is still to be made.
+Updated: 1 Jan 2027. The website works on one computer (branch `web-client`). The command-line version
+before it is tagged `v0.1.0-cli`.
+
+**Website** ([web_guide.md](web_guide.md), [ADR-005](decisions/ADR-005-web-client.md)): last passing commands on
+1 Jan 2027, Linux (WSL2): `pytest` 466 passed (in parallel parts), `node --test tests/web/*.test.mjs` 18 passed,
+ruff, mypy, bandit and pip-audit clean. Chrome only. Next: two computers through the tunnel
+(`scripts/web_demo.sh tunnel`, with Hiba's go-ahead), then Firefox. There is no permanent hosting.
 
 **Last passing commands (23 Dec 2026, one PC; details in [test_results.md](test_results.md)):**
 - Linux (WSL2): `uv run pytest -q`: 422 passed on CPython 3.12.14 and on 3.11.18.
@@ -21,10 +27,10 @@ The same day on Linux (WSL2): `pytest -q`: 422 passed; ruff check and mypy clean
 Windows and the benchmarks were not rerun.
 
 **Done:** protocol, handshake, relay, transfer, failure cases, opt-in history, three AI security reviews
-with fixes, French documents, release candidate. The optional GUI is dropped.
+with fixes, French documents, release candidate. The optional desktop GUI is dropped; the website replaces it.
 
-**Next task:** make the final zip and its SHA-256:
-   `git archive --format=zip --prefix=pyvault-p2p/ -o dist/pyvault-p2p.zip HEAD`
+**Final zip with the website:**
+   `git archive --format=zip --prefix=pyvault-p2p/ -o dist/pyvault-p2p-web.zip HEAD`
 
 **Hiba must also check:** "Contexte" and "Objectifs" in `cahier_des_charges_fr.md` against the original
 assignment, the length of the defence, and the school's rules on AI (question 18 of `soutenance_fr.md`).

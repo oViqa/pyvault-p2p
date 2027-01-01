@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PyVaultP2P</title>
+<meta name="description" content="Send one file, encrypted from your browser to theirs.">
+<meta name="theme-color" content="#150A35">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/funnel-display-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-sans-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/styles.css">
+<script type="module" src="/js/ui.js"></script>
+</head>
+<body>
+<div class="mesh" aria-hidden="true"><i></i><i></i><i></i></div>
+<canvas id="strands" aria-hidden="true"></canvas>
+
+<header>
+  <a class="brand" href="/" id="brand">
+    <svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M3 20C14 20 14 4 25 4"/><path d="M15 20C26 20 26 4 37 4"/></svg>
+    PyVaultP2P
+  </a>
+  <button class="quiet" id="leave" type="button" hidden>Cancel</button>
+</header>
+
+<main id="stage">
+  <section class="view" data-view="home">
+    <h1 tabindex="-1">Send a file. Only they can open it.</h1>
+    <p class="lead">It is encrypted in this tab and decrypted in theirs. You both compare one short code to be sure nobody is in between.</p>
+    <div class="actions">
+      <button class="pill" id="go-send" type="button">Send a file</button>
+      <button class="pill second" id="go-receive" type="button">Receive</button>
+    </div>
+    <p class="hint">Or drop a file anywhere. One file, up to 50 MiB.</p>
+    <input type="file" id="picker" hidden>
+  </section>
+
+  <section class="view" data-view="file" hidden>
+    <h2 tabindex="-1">Ready to send</h2>
+    <div class="glass file">
+      <strong id="file-name"></strong>
+      <span id="file-size"></span>
+      <button class="link" id="change-file" type="button">Choose another</button>
+    </div>
+    <label class="secret" hidden>Access secret for this service
+      <input type="password" autocomplete="off" spellcheck="false" maxlength="200">
+    </label>
+    <div class="actions"><button class="pill" id="create-room" type="button">Create a room</button></div>
+    <p class="hint">Nothing leaves this tab yet.</p>
+  </section>
+
+  <section class="view" data-view="room" hidden>
+    <h2 tabindex="-1">Share this to connect</h2>
+    <p class="room-code" id="room-code"></p>
+    <div class="actions"><button class="pill second" id="copy-room" type="button">Copy room code</button></div>
+    <p class="hint">Works once, for <span id="room-time"></span>. This code only connects you. It is not a password.</p>
+  </section>
+
+  <section class="view" data-view="join" hidden>
+    <h2 tabindex="-1">Enter their room code</h2>
+    <form id="join-form">
+      <label class="room-field">Room code
+        <input id="room-input" inputmode="numeric" autocomplete="off" maxlength="9" placeholder="000-000" aria-describedby="join-error">
+      </label>
+      <label class="secret" hidden>Access secret for this service
+        <input type="password" autocomplete="off" spellcheck="false" maxlength="200">
+      </label>
+      <p class="field-error" id="join-error" role="alert"></p>
+      <div class="actions"><button class="pill" type="submit">Connect</button></div>
+    </form>
+  </section>
+
+  <section class="view" data-view="connecting" hidden>
+    <h2 tabindex="-1" id="connecting-title">Connecting</h2>
+    <p class="lead" id="connecting-text"></p>
+  </section>
+
+  <section class="view" data-view="safety" hidden>
+    <h2 tabindex="-1">Say this code out loud</h2>
+    <div class="safety-panel">
+      <p class="safety-label">Safety code</p>
+      <p class="safety-code" id="safety-code"></p>
+    </div>
+    <p class="lead">Call them or ask in person. Is theirs exactly the same?</p>
+    <div class="actions equal">
+      <button class="pill answer" id="sas-yes" type="button">They match</button>
+      <button class="pill answer no" id="sas-no" type="button">They don’t match</button>
+    </div>
+    <p class="hint">Don’t compare it in the same chat you used for the room code. <span id="sas-time"></span> left.</p>
+  </section>
+
+  <section class="view" data-view="waiting" hidden>
+    <h2 tabindex="-1">Waiting for them</h2>
+    <p class="lead">You approved. Nothing about the file moves until they approve too.</p>
+  </section>
+
+  <section class="view" data-view="transfer" hidden>
+    <h2 tabindex="-1" id="transfer-title">Sending</h2>
+    <p class="percent" id="percent" aria-hidden="true">0%</p>
+    <div class="bar" id="bar" role="progressbar" aria-labelledby="transfer-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+    <p class="lead name" id="transfer-name"></p>
+    <p class="hint" id="transfer-detail"></p>
+  </section>
+
+  <section class="view" data-view="done" hidden>
+    <h2 tabindex="-1" id="done-title"></h2>
+    <p class="lead name" id="done-text"></p>
+    <div class="actions">
+      <a class="pill" id="save" hidden>Save file</a>
+      <button class="pill second again" type="button">Start again</button>
+    </div>
+    <details class="glass digest"><summary>File fingerprint (SHA-256)</summary><code id="digest"></code></details>
+  </section>
+
+  <section class="view" data-view="failed" hidden>
+    <h2 tabindex="-1" id="failed-title"></h2>
+    <p class="lead" id="failed-text"></p>
+    <p class="outcome" id="failed-outcome"></p>
+    <div class="actions"><button class="pill again" type="button">Start again</button></div>
+  </section>
+</main>
+
+<div id="more">
+  <section>
+    <h2>Two codes, two jobs</h2>
+    <ol class="steps">
+      <li><h3>Room code</h3><p>Brings your two browsers together. It works once and expires after two minutes.</p></li>
+      <li><h3>Safety code</h3><p>Proves nobody sits in the middle. Compare it by voice, and both of you must approve.</p></li>
+      <li><h3>Fingerprint check</h3><p>The Save button appears only when the whole file matches what was sent.</p></li>
+    </ol>
+  </section>
+  <section class="honest">
+    <h2>What you still have to trust</h2>
+    <p>The relay that carries your file sees sizes, times and network addresses. It never has the keys or the file name.</p>
+    <p>This page is different. Whoever hosts it, and any tunnel in front of it, chooses the code that runs here, and comparing codes cannot detect a dishonest page. To avoid that, run PyVaultP2P from your own computer.</p>
+    <p>This is an academic prototype. It has had no professional security audit.</p>
+  </section>
+  <section id="stats" hidden>
+    <h2>Sessions so far</h2>
+    <p class="lead" id="stats-off" hidden>Statistics are unavailable right now. Transfers still work.</p>
+    <dl id="stats-on">
+      <div><dt>sessions in the last 90 days</dt><dd id="stat-total"></dd></div>
+      <div><dt>ran to the end</dt><dd id="stat-finished"></dd></div>
+      <div><dt>in the last 14 days</dt><dd id="stat-recent"></dd></div>
+    </dl>
+    <p class="hint">We keep the day, how the session ended, a size range and its duration. Never names, files, codes or addresses. The service can’t read results, so “ran to the end” doesn’t mean “verified”.</p>
+  </section>
+</div>
+
+<div class="drop" id="drop" aria-hidden="true"><span>Drop it here</span></div>
+<p class="sr" id="live" role="status"></p>
+<noscript><p class="noscript">PyVaultP2P encrypts your file with JavaScript in this tab, so it needs JavaScript.</p></noscript>
+</body>
+</html>

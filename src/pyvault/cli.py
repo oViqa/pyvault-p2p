@@ -24,12 +24,13 @@ from . import __version__
 from . import history as store
 from .config import (
     DEMO_SECRET_ENV,
+    MONGO_URI_ENV,
     PUBLIC_DEMO_RELAY_BYTE_CAP,
     PUBLIC_DEMO_RELAY_LIFETIME_S,
     ServerLimits,
     resolve_server,
 )
-from .exceptions import ExitCode, PyVaultError
+from .exceptions import ExitCode, PyVaultError, UsageError
 from .signaling_server import format_room_code, normalize_room_code
 from .transport import Mode
 
@@ -145,9 +146,38 @@ def serve(
             help="Require a demo access secret and apply lower caps (for a temporary tunnel).",
         ),
     ] = False,
+    web: Annotated[
+        bool, typer.Option("--web", help="Also serve the web client, for browsers.")
+    ] = False,
+    web_origin: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--web-origin",
+            help="Public address of the web client, e.g. https://name.example (repeatable). "
+            "This computer is always allowed with --web.",
+        ),
+    ] = None,
+    stats: Annotated[
+        bool,
+        typer.Option(
+            "--stats",
+            help="Keep anonymous session statistics in MongoDB: day, outcome, size range and "
+            f"duration. Needs ${MONGO_URI_ENV}.",
+        ),
+    ] = False,
 ) -> None:
     """Run the rendezvous (/signal) and relay (/relay) in the foreground. Ctrl+C stops it."""
-    from .signaling_server import run_forever
+    from .web_files import check_origin
+
+    if (web_origin or stats) and not web:
+        raise typer.BadParameter("--web-origin and --stats only make sense with --web")
+    try:
+        origins = [check_origin(o) for o in web_origin or []]
+    except PyVaultError as exc:
+        raise typer.BadParameter(str(exc)) from None
+    mongo_uri = os.environ.get(MONGO_URI_ENV) if stats else None
+    if stats and not mongo_uri:
+        raise typer.BadParameter(f"--stats needs the MongoDB address in ${MONGO_URI_ENV}")
 
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
     limits = ServerLimits()
@@ -169,8 +199,58 @@ def serve(
     typer.echo(f"pyvault service on ws://{host}:{port}  (paths /signal, /relay, /healthz)")
     if public_demo:
         typer.echo("public-demo mode: secret required, relay cap 64 MiB and 30 min per session")
-    typer.echo("Press Ctrl+C to stop. Nothing is stored on disk.")
-    _run(run_forever(host, port, limits, secret))
+    if web:
+        origins += [f"http://127.0.0.1:{port}", f"http://localhost:{port}"]
+        typer.echo(f"web client on http://localhost:{port}/")
+        for origin in origins[:-2]:
+            typer.echo(f"web client allowed from {origin}")
+    if stats:
+        typer.echo("statistics on: day, outcome, size range and duration go to MongoDB")
+        typer.echo("Press Ctrl+C to stop. No file, name, address or code is stored.")
+    else:
+        typer.echo("Press Ctrl+C to stop. Nothing is stored on disk.")
+    _run(_serve(host, port, limits, secret, origins, web, mongo_uri))
+
+
+async def _serve(
+    host: str,
+    port: int,
+    limits: ServerLimits,
+    secret: str | None,
+    origins: list[str],
+    web: bool,
+    mongo_uri: str | None,
+) -> None:
+    from .signaling_server import run_forever
+    from .web_files import Page, load_pages
+
+    if not web:
+        await run_forever(host, port, limits, secret)
+        return
+
+    info = Page("application/json", b'{"access_required":%s}' % (b"true" if secret else b"false"))
+    pages = load_pages() | {"/api/info": lambda: info}
+    if mongo_uri is None:
+        off = Page("application/json", b'{"status":"off"}')
+        pages["/api/stats"] = lambda: off
+        await run_forever(host, port, limits, secret, web_origins=origins, pages=pages)
+        return
+
+    try:
+        from .stats import StatsStore
+    except ImportError:
+        raise UsageError('statistics need PyMongo: install "pyvault-p2p[web]"') from None
+    async with StatsStore(mongo_uri) as store:
+        pages["/api/stats"] = lambda: Page("application/json", store.snapshot())
+        await run_forever(
+            host,
+            port,
+            limits,
+            secret,
+            web_origins=origins,
+            pages=pages,
+            on_session_end=store.record,
+        )
 
 
 @probe_app.command("host")

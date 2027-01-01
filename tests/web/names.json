@@ -1,0 +1,4 @@
+{
+  "accepted": ["demo.bin", "report final.pdf", "été.txt", "文件.zip", ".hidden", "a", "a  b.txt", "com10.txt", "console.txt", "😀.png", "COM0"],
+  "refused": ["", ".", "..", "a.", "a ", "a/b", "a\\b", "C:x", "a<b", "a>b", "a\"b", "a|b", "a?b", "a*b", "a\u0000b", "a\nb", "a\u001bb", "a\u200bb", "txt\u202eexe.pdf", "a\ufeffb", "a\u2028b", "a\u2029b", "a\u3164b", "a\u2800b", "a\u034fb", "bill.pdf   .exe", "CON", "con.txt", "nul .txt", "LPT1", "com¹.log", "conin$", "a\ud800b", "a\u00a0"]
+}

@@ -14,6 +14,7 @@ dependencies = [
 
 [project.optional-dependencies]
 gui = ["PySide6>=6.7"]
+web = ["pymongo>=4.13"]
 
 [project.scripts]
 pyvault = "pyvault.cli:main"
@@ -24,6 +25,7 @@ dev = [
     "pytest-asyncio>=0.24",
     "hypothesis>=6",
     "psutil>=6",
+    "pymongo>=4.13",
     "ruff>=0.8",
     "mypy>=1.13",
     "bandit>=1.8",
@@ -45,6 +47,8 @@ addopts = "--strict-markers"
 markers = [
     "slow: long-running tests (large files, benchmarks)",
     "external: needs infrastructure outside this machine (tunnel, second device)",
+    "browser: drives a real Chrome (skipped when Chrome is not installed)",
+    "mongo: needs the local MongoDB program (skipped when it is not installed)",
 ]
 
 [tool.ruff]
@@ -59,8 +63,9 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC"]
 ignore = ["S101", "ASYNC109"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S", "B011", "ASYNC240"]
+"tests/**" = ["S", "B011", "ASYNC240", "ASYNC110"]
 "benchmarks/**" = ["S"]
+"scripts/**" = ["S603"]
 
 [tool.mypy]
 python_version = "3.11"

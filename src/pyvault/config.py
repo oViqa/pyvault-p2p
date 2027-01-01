@@ -68,6 +68,7 @@ PAIRING_WAIT_S = ROOM_UNPAIRED_LIFETIME_S
 # ---------------------------------------------------------------- endpoints
 DEFAULT_SERVER = "ws://127.0.0.1:8765"
 SERVER_ENV = "PYVAULT_SERVER"
+MONGO_URI_ENV = "PYVAULT_MONGO_URI"  # contains a password: environment only, never an option
 DEMO_SECRET_ENV = "PYVAULT_DEMO_SECRET"  # noqa: S105 # nosec B105 - env var name, not a secret
 
 

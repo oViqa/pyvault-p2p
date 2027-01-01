@@ -22,7 +22,7 @@ import logging
 import secrets
 import time
 from collections import OrderedDict, deque
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from typing import Any
@@ -31,6 +31,7 @@ from websockets.asyncio.server import Server, ServerConnection, serve
 from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
+from websockets.typing import Origin
 
 from .config import (
     CLOSE_TIMEOUT_S,
@@ -45,7 +46,8 @@ from .config import (
     ServerLimits,
 )
 from .exceptions import UsageError
-from .relay import RelayRegistry, close_ws
+from .relay import OnEnd, RelayRegistry, close_ws
+from .web_files import SECURITY_HEADERS, Page, Pages
 
 log = logging.getLogger("pyvault.server")
 
@@ -467,8 +469,16 @@ class BoundedConnection(ServerConnection):
                 self.transport.write_eof()
 
 
+def _page_response(page: Page) -> Response:
+    headers = Headers(SECURITY_HEADERS)
+    headers["Content-Type"] = page.content_type
+    headers["Content-Length"] = str(len(page.body))
+    headers["Connection"] = "close"
+    return Response(HTTPStatus.OK, "OK", headers, page.body)
+
+
 def _make_router(
-    rendezvous: Rendezvous, relay: RelayRegistry, max_connections: int
+    rendezvous: Rendezvous, relay: RelayRegistry, max_connections: int, pages: Pages
 ) -> tuple[Any, Any]:
     active = 0
 
@@ -478,6 +488,8 @@ def _make_router(
             return conn.respond(HTTPStatus.OK, "ok\n")
         if path in (SIGNAL_PATH, RELAY_PATH):
             return None
+        if make_page := pages.get(path):
+            return _page_response(make_page())
         return Response(HTTPStatus.NOT_FOUND, "Not Found", Headers(), b"not found\n")
 
     async def handler(conn: ServerConnection) -> None:
@@ -512,11 +524,16 @@ async def start_server(
     limits: ServerLimits | None = None,
     demo_secret: str | None = None,
     clock: Clock = time.monotonic,
+    *,
+    web_origins: Sequence[str] = (),
+    pages: Pages | None = None,
+    on_session_end: OnEnd | None = None,
 ) -> tuple[Server, Rendezvous, RelayRegistry]:
+    """Without ``web_origins`` and ``pages`` the service refuses every web page."""
     limits = limits or ServerLimits()
-    relay = RelayRegistry(limits, clock)
+    relay = RelayRegistry(limits, clock, on_session_end)
     rendezvous = Rendezvous(limits, relay, demo_secret, clock)
-    process_request, handler = _make_router(rendezvous, relay, limits.max_connections)
+    process_request, handler = _make_router(rendezvous, relay, limits.max_connections, pages or {})
     server = await serve(
         handler,
         host,
@@ -525,16 +542,34 @@ async def start_server(
         compression=None,  # encrypted payloads do not compress; avoids compression side channels
         max_size=MAX_FRAME_SIZE,
         max_queue=RELAY_MAX_QUEUE,
-        origins=[None],  # our clients send no Origin; a web page always does
+        # None: the command line sends no Origin. A web page always does, so it must be listed.
+        origins=[None, *(Origin(o) for o in web_origins)],
         create_connection=BoundedConnection,
         server_header=None,
     )
     return server, rendezvous, relay
 
 
-async def run_forever(host: str, port: int, limits: ServerLimits, demo_secret: str | None) -> None:
+async def run_forever(
+    host: str,
+    port: int,
+    limits: ServerLimits,
+    demo_secret: str | None,
+    *,
+    web_origins: Sequence[str] = (),
+    pages: Pages | None = None,
+    on_session_end: OnEnd | None = None,
+) -> None:
     try:
-        server, _, _ = await start_server(host, port, limits, demo_secret)
+        server, _, _ = await start_server(
+            host,
+            port,
+            limits,
+            demo_secret,
+            web_origins=web_origins,
+            pages=pages,
+            on_session_end=on_session_end,
+        )
     except OSError as exc:
         raise UsageError(f"cannot listen on {host}:{port}: {exc.strerror or exc}") from exc
     async with server:

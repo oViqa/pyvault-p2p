@@ -166,10 +166,35 @@ How to read these numbers:
   the safety code prompt or the progress line, so the two tables are not directly comparable.
 - The benchmarks were not repeated during the documentation pass.
 
+## Website
+
+1 Jan 2027, WSL2 (Ubuntu 24.04), CPython 3.12.14, Node 22.23, Chrome, MongoDB 8.0.40, one computer,
+branch `web-client`.
+
+| Check | Result |
+|---|---|
+| All Python tests, run in four parallel parts (slow test, browser and MongoDB tests included) | PASS: 466 (26 + 24 + 355 + 61) |
+| JavaScript tests, `node --test tests/web/*.test.mjs` | PASS: 18 |
+| ruff check, ruff format, mypy, bandit, pip-audit | PASS (the project itself is not on PyPI, so it is not audited) |
+| Chrome to Chrome: 0, 1, 65 535, 65 536, 65 537 bytes, 5 and 50 MiB | PASS: equal codes, equal SHA-256 of the saved file |
+| Chrome to the Python engine, and back: the same sizes up to 5 MiB | PASS |
+| Refusal on each side, cancel, closed tab, 50 MiB + 1 byte, wrong room, early Enter key | PASS |
+| MongoDB stopped and started again: the service goes on, records are written once | PASS |
+| Access secret on the page: wrong, then right | PASS (scripted) |
+| Layout of every screen at 1280 x 800 and 360 x 740 | looked at in screenshots, by Claude Code |
+| Keyboard from start to the join form, reduced motion, names of controls | PASS (scripted) |
+| Frame rate of the first page | 60 FPS, no slow frame in 240 (headless Chrome) |
+| Frame rate while receiving 30 to 40 MiB on loopback | mostly 60 FPS, single frames up to 150 ms |
+
+Found and fixed on the way: statistics stopped at the second start, because the restricted database
+user may not change collection rules. The tests now use the same restricted user.
+
 ## Not run
 
 | Case | Status | Reason |
 |---|---|---|
+| Website in Firefox, Safari, on a real phone, or with a screen reader | NOT RUN | Only Chrome on this computer |
+| Website between two computers, or through a tunnel | NOT RUN | Needs Hiba and the second computer |
 | Direct transfer over a real LAN | NOT RUN | The two computers were on different networks |
 | Native Windows between two computers | NOT RUN | Both peers of the two-network test ran Linux |
 | Large files between two networks | NOT RUN | Only 5 MiB was tried; `--public-demo` stops a session at 64 MiB |

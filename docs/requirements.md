@@ -14,3 +14,7 @@ Status legend: IMPL+VER (implemented and verified), IMPL (implemented, unverifie
 | NFR2 | Fresh X25519 per attempt, separated HKDF directional keys | crypto_engine | test_crypto::test_key_schedule_matches_spec_recomputed_with_stdlib, test_handshake::test_keys_and_nonces_are_fresh_per_attempt | IMPL+VER (local), AI-reviewed |
 | NFR3 | AES-256-GCM, unique nonces, authenticated 8-byte sequence, enforced order | crypto_engine | test_crypto::test_record_layout_matches_spec, test_replay_and_gap_rejected, test_counter_checked_before_decrypting | IMPL+VER (local), AI-reviewed |
 | NFR4 | Peak RSS < 50 000 000 B per headless peer | benchmarks | benchmarks/measure_transfer.py: 49.1 MB (Linux) and 42.0 MB (Windows) worst case at 2 100 MiB (DEVELOPMENT_LOG, M6) | IMPL+VER (local) |
+| WEB1 | Browser client compatible with wire v2, in both directions | web/js, web_files, signaling_server | test_browser_interop, tests/web/protocol.test.mjs | IMPL+VER (local, Chrome only) |
+| WEB2 | Both approvals before metadata, and Save only after the SHA-256 check | web/js/session, transfer | tests/web/exchange.test.mjs, test_browser_interop | IMPL+VER (local, Chrome only) |
+| WEB3 | Anonymous statistics in MongoDB, which never affect a transfer | stats, relay | test_stats, test_web_files::test_session_summaries | IMPL+VER (local) |
+| WEB4 | Responsive, keyboard use, reduced motion | web/ | manual checks in test_results.md | IMPL+VER (Chrome, 1280 and 360 px) |
