@@ -36,7 +36,7 @@ of screenshots, and don't type it into commands. Both sides paste it at a hidden
 Terminal 1:
 
 ```
-uv run pyvault serve --public-demo
+uv run pyvault serve --public-demo --behind-cloudflare
 ```
 
 Paste the secret when asked. The service listens on 127.0.0.1:8765 only.
@@ -83,7 +83,7 @@ A: uv run pyvault send demo.bin --server wss://<random>.trycloudflare.com --tran
 B: uv run pyvault receive 123-456 --server wss://<random>.trycloudflare.com --transport relay --access-prompt
 ```
 
-Call each other and compare the safety code aloud, then both answer `y` within 90 s. A prints
+Call each other. B reads the safety code aloud, A types it, then B answers `y`, within 90 s. A prints
 `SENT`, B prints `RECEIVED` with the same SHA-256, and the file is in B's `received` folder. After
 100 % A may wait up to 3 minutes for B's answer on a slow connection: this is normal.
 

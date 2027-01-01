@@ -30,12 +30,18 @@ from websockets.asyncio.connection import Connection
 from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
-from .config import CLOSE_TIMEOUT_S, RELAY_TOKEN_BYTES, SIGNAL_VERSION, ServerLimits
+from .config import (
+    CLOSE_TIMEOUT_S,
+    FIRST_MESSAGE_TIMEOUT_S,
+    RELAY_TOKEN_BYTES,
+    SIGNAL_VERSION,
+    ServerLimits,
+)
 from .exceptions import ProtocolError
 from .protocol import MsgType, decode_frame
 
 log = logging.getLogger("pyvault.relay")
-AUTH_TIMEOUT_S = 10.0
+AUTH_TIMEOUT_S = FIRST_MESSAGE_TIMEOUT_S
 Clock = Callable[[], float]
 
 

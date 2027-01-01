@@ -148,7 +148,7 @@ Montrez `path=relay`, puis le fichier `demo (1).bin` : le premier n'est pas écr
 
 ### D. Refuser le code (40 s)
 
-Relancez les commandes de la partie A avec le nouveau code. Tapez `n` dans le terminal 3. Les deux
+Relancez les commandes de la partie A avec le nouveau code. Tapez `n` dans le terminal 3 (récepteur). Les deux
 côtés s'arrêtent avec le code de sortie 3, et aucun fichier n'est ajouté.
 
 ### E. Les attaques, avec des tests (40 s)

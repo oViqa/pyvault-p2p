@@ -9,6 +9,7 @@ import json
 import socket
 import ssl
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from cryptography import x509
@@ -17,6 +18,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
+from websockets.datastructures import Headers
 from websockets.exceptions import InvalidStatus
 
 from pyvault import relay as relay_module
@@ -28,6 +30,8 @@ from pyvault.signaling_server import (
     MAX_WRITE_BUFFER,
     RateLimiter,
     check_candidates,
+    client_address,
+    dumps,
     format_room_code,
     new_room_code,
     normalize_room_code,
@@ -225,6 +229,70 @@ async def test_connection_cap_covers_unauthenticated_clients(make_server) -> Non
     await asyncio.sleep(0.05)
     async with SignalingClient(srv.url) as s:  # slots are released
         assert len(await s.register(["relay"], [])) == 6
+
+
+async def test_one_address_cannot_take_every_connection(make_server) -> None:
+    """The address comes from the tunnel header here, since every test client is on loopback."""
+    limits = ServerLimits(max_connections=8, max_connections_per_address=2)
+    srv = await make_server(limits, client_ip_header="CF-Connecting-IP")
+    one, two = ({"CF-Connecting-IP": ip} for ip in ("203.0.113.1", "203.0.113.2"))
+    url = srv.url + "/signal"
+    async with connect(url, additional_headers=one), connect(url, additional_headers=one):
+        async with connect(url, additional_headers=one) as third:
+            assert json.loads(await third.recv())["code"] == "server_busy"
+        async with connect(url, additional_headers=two) as other:
+            await other.send(dumps("register", caps=["relay"]))
+            assert json.loads(await other.recv())["type"] == "registered"
+
+
+async def test_silent_sockets_do_not_keep_honest_clients_out(make_server) -> None:
+    """Sockets that never send a request used to be counted nowhere."""
+    srv = await make_server(ServerLimits(max_pending_handshakes=8))
+    port = int(srv.url.rsplit(":", 1)[1])
+    silent = [await asyncio.open_connection("127.0.0.1", port) for _ in range(60)]
+    try:
+        async with SignalingClient(srv.url) as s:
+            assert len(await s.register(["relay"], [])) == 6
+            await asyncio.sleep(0.1)
+            still_open = sum(not reader.at_eof() for reader, _ in silent)
+            assert still_open <= 8
+    finally:
+        for _, writer in silent:
+            writer.close()
+
+
+async def test_a_visitor_behind_the_tunnel_has_an_own_rate_limit(make_server) -> None:
+    async def join(srv, address: str) -> str:
+        headers = {"CF-Connecting-IP": address}
+        async with connect(srv.url + "/signal", additional_headers=headers) as ws:
+            await ws.send(dumps("join", room="000000", caps=["relay"]))
+            return str(json.loads(await ws.recv())["code"])
+
+    limits = ServerLimits(max_join_per_window=1)
+    srv = await make_server(limits, client_ip_header="CF-Connecting-IP")
+    assert await join(srv, "203.0.113.1") == "room_unavailable"
+    assert await join(srv, "203.0.113.1") == "rate_limited"
+    assert await join(srv, "203.0.113.2") == "room_unavailable"  # somebody else is not affected
+    plain = await make_server(limits)  # without the option the header means nothing
+    assert await join(plain, "203.0.113.1") == "room_unavailable"
+    assert await join(plain, "203.0.113.2") == "rate_limited"
+
+
+@pytest.mark.parametrize(
+    ("remote", "values", "expected"),
+    [
+        ("127.0.0.1", ["203.0.113.9"], "203.0.113.9"),
+        ("::1", ["2001:db8::1"], "2001:db8::1"),
+        ("198.51.100.7", ["203.0.113.9"], "198.51.100.7"),  # not from the tunnel: a lie
+        ("127.0.0.1", ["203.0.113.9", "203.0.113.8"], "127.0.0.1"),
+        ("127.0.0.1", ["not an address"], "127.0.0.1"),
+        ("127.0.0.1", [], "127.0.0.1"),
+    ],
+)
+def test_the_address_header_counts_only_from_this_computer(remote, values, expected) -> None:
+    headers = Headers([("CF-Connecting-IP", v) for v in values])
+    conn = SimpleNamespace(remote_address=(remote, 1), request=SimpleNamespace(headers=headers))
+    assert client_address(conn, "CF-Connecting-IP") == expected
 
 
 # ---------------------------------------------------------------- clients that do not read

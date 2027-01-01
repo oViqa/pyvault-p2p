@@ -89,13 +89,11 @@ def main() -> None:
             room = re.search(r"Room code: ([\d-]+)", sender.text)[1]
             procs.append(receiver := Proc("receive", room, "--out", str(out), *common))
             peers = [sender, receiver]
-            wait_for(procs, lambda: all("same code?" in p.text for p in peers), 15)
-            codes = {re.search(r"Safety code:\s+(\d+ \d+)", p.text)[1] for p in peers}
-            if len(codes) != 1:
-                raise SystemExit("safety codes differ")
+            wait_for(procs, lambda: "it matches?" in receiver.text and "six" in sender.text, 15)
+            code = re.search(r"Safety code:\s+(\d+ \d+)", receiver.text)[1]
             start = time.perf_counter()
-            for p in peers:
-                os.write(p.fd, b"y\n")
+            os.write(sender.fd, code.encode() + b"\n")
+            os.write(receiver.fd, b"y\n")
             wait_for(procs, lambda: all(p.process.poll() is not None for p in peers), 1800)
             elapsed = time.perf_counter() - start
             if any(p.process.returncode for p in peers):

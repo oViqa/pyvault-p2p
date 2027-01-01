@@ -114,3 +114,25 @@ Also fixed: cancelling `abort()` while it was blocked could skip closing the con
 | Fixed 23 Dec | A slow receiver triggered the WebSocket keepalive and cut the relay transfer after about 40 s (reproduced at 128 KB/s). | `test_keepalive_does_not_cut_a_slow_receiver`, `test_receiver_paused_for_45_s_with_real_timeouts` (slow) |
 | Fixed 23 Dec | A peer that stopped reading could block `RelayTransport.close()` and keep a relay slot: closing and sending the error message had no deadline. Same kind of problem as findings 1 and 2, missed on the relay path. | `test_stalled_peer_cannot_block_relay_send_or_close` |
 | Done 23 Dec | File names, sizes, paths and disk handling | review A above |
+
+## Fixes of 1 Jan 2027, before hosting the website
+
+Made by Claude Code after a review of the service and the website by an AI assistant. This is **not** an
+independent audit, and the website has still had none.
+
+| Severity | Problem | Fix | Regression test |
+|---|---|---|---|
+| Medium | The 256 limit counted only after the WebSocket handshake. 200 silent sockets were all kept open (measured), which could use up the open files of the process. | At most 64 unfinished handshakes, the oldest is cut (64 kept in the same measurement); 5 s instead of 10 s for the handshake and for the first message; 32 connections per address | `test_silent_sockets_do_not_keep_honest_clients_out`, `test_one_address_cannot_take_every_connection` |
+| Medium | Behind a tunnel all visitors shared one rate limit, so one person could block the others. | `--behind-cloudflare`: count by Cloudflare's visitor address, believed only from this computer | `test_a_visitor_behind_the_tunnel_has_an_own_rate_limit`, `test_the_address_header_counts_only_from_this_computer` |
+| High | People could approve the safety code without comparing it. | The sender, whose file is at stake, must type the code that the receiver reads aloud, and never sees it. | `test_the_sender_cannot_approve_without_the_code`, `test_a_wrong_safety_code_never_sends` |
+| Medium | A received file can be harmful. | The page says that nothing was scanned, with a stronger warning for programs. | `test_a_program_comes_with_a_warning` |
+
+Still open, and not fixable in this code:
+
+* **The host of the website chooses its JavaScript.** Comparing codes cannot detect that. For a sensitive
+  file, use the command line or run the site on your own computer. The page says so.
+* The receiver still answers with a button. Somebody who says "it matches" without listening can receive a
+  file from the wrong person, but cannot make the sender approve.
+* Many different addresses together can still fill the service.
+* The adapted safety-code protocol has no formal proof (ADR-003). It needs an expert.
+* A modified client can make a session count as "finished". Statistics are not evidence of anything.

@@ -59,17 +59,19 @@ The file arrives in the `received` folder. To choose another one, add `--out FOL
 
 ## 3. Compare the safety code
 
-Both terminals show a second code, with a space in the middle:
+Only the **receiver's** terminal shows a second code, with a space in the middle:
 
 ```
 Safety code:  NNN NNN
-Do both screens show the same code? [y/N]
+Did they say that it matches? [y/N]
 ```
 
-1. Read the **six digits** aloud, in person or by phone. Do not use a chat: an attacker could change
-   the message.
-2. The codes are identical: type `y`, then Enter, **on both sides**.
-3. A single digit differs: type `n`. Nothing is sent.
+1. The receiver reads the **six digits** aloud, in person or by phone. Do not use a chat: an attacker
+   could change the message.
+2. The sender **types** what they hear. The sender's screen never shows the code, so nobody can approve
+   without listening. There are three tries, for typing mistakes.
+3. It is accepted: the sender says so, and the receiver types `y`, then Enter.
+4. It is refused although it was read and typed correctly: stop on both sides. Nothing is sent.
 
 You have 90 seconds. Enter alone means "no".
 
@@ -132,8 +134,8 @@ and files of at most 50 MB. It was run on
 ### With the website
 
 `scripts/web_demo.sh` starts MongoDB and the website on <http://localhost:8765/>. Open it in two Chrome
-windows: "Send a file" in one, "Receive" in the other. Compare the safety code, then approve on both
-sides. Limit: 50 MiB. Setup and details: [web_guide.md](web_guide.md).
+windows: "Send a file" in one, "Receive" in the other. Read the safety code in the second window,
+type it in the first, then approve in the second. Limit: 50 MiB. Setup and details: [web_guide.md](web_guide.md).
 
 ## 7. Exit codes
 

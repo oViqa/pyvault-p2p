@@ -136,21 +136,60 @@ const secret = () => {
   return (needsSecret && field?.value) || null;
 };
 
-function askSafetyCode(code) {
-  $("safety-code").textContent = code;
-  const [yes, no] = [$("sas-yes"), $("sas-no")];
-  yes.disabled = no.disabled = true;
+// The receiver reads the code aloud and the sender types it. The file depends on the sender's check,
+// so the sender's page never shows the code: nobody can approve without hearing the other side.
+// Another try gives an attacker nothing: both codes were fixed before anybody typed.
+const TRIES = 3;
+
+function askSafetyCode(code, sending) {
+  const [yes, no, input] = [$("sas-yes"), $("sas-no"), $("safety-input")];
+  $("safety-code").textContent = sending ? "" : code;
+  $("safety-shown").hidden = sending;
+  $("safety-form").hidden = !sending;
+  input.value = $("safety-error").textContent = "";
+  $("safety-title").textContent = sending ? "Type their safety code" : "Read this code out loud";
+  $("safety-text").textContent = sending
+    ? "Call them or ask in person, and type the six digits that they read to you."
+    : "Call them or meet in person. They type it on their side. Did they say that it matches?";
+  yes.textContent = sending ? "Check the code" : "It matches";
+  no.textContent = sending ? "Stop" : "It doesn’t match";
+  const lock = (on) => (yes.disabled = no.disabled = input.disabled = on);
+  lock(true);
   show("safety").then(() => countdown($("sas-time"), SAS_MS));
   // A click or key meant for the previous screen must not answer this question.
-  setTimeout(() => (yes.disabled = no.disabled = false), 900);
+  setTimeout(() => lock(false), 900);
   return new Promise((resolve) => {
-    yes.onclick = () => {
+    let left = TRIES;
+    const approve = () => {
       show("waiting");
       resolve(true);
     };
+    const check = () => {
+      const digits = input.value.replace(/[- ]/g, "");
+      if (!/^[0-9]{6}$/.test(digits)) {
+        $("safety-error").textContent = "A safety code has six digits.";
+      } else if (digits === code.replace(" ", "")) {
+        approve();
+        return;
+      } else if (--left === 0) {
+        resolve(false);
+        return;
+      } else {
+        $("safety-error").textContent = "That isn’t the code of this connection. Ask them to read it again. If it still differs, stop.";
+      }
+      input.focus();
+    };
+    yes.onclick = sending ? check : approve;
     no.onclick = () => resolve(false);
+    $("safety-form").onsubmit = (e) => {
+      e.preventDefault();
+      if (!yes.disabled) check();
+    };
   });
 }
+
+// Files that can run code when somebody opens them. The list cannot be complete.
+const RUNS = /\.(exe|msi|bat|cmd|com|scr|pif|ps1|vbs|vbe|js|jse|wsf|hta|lnk|jar|reg|iso|img|dll|cpl|msc|apk|app|dmg|pkg|sh|run|desktop|docm|xlsm|pptm|html?|svg)$/i;
 
 function makeView(sending) {
   let start = 0;
@@ -183,7 +222,7 @@ function makeView(sending) {
       $("connecting-text").textContent = "Agreeing on keys that only your two browsers will have.";
       show("connecting");
     },
-    askSafetyCode,
+    askSafetyCode: (code) => askSafetyCode(code, sending),
     started(file) {
       start = performance.now();
       strands.file(true);
@@ -228,6 +267,7 @@ function finish(sending, result) {
   const save = $("save");
   save.hidden = sending;
   $("digest").textContent = result.digest;
+  $("done-warning").textContent = "";
   if (sending) {
     $("done-title").textContent = "They have it";
     $("done-text").textContent = `${chosen.name} arrived complete, and their browser or computer verified it.`;
@@ -236,6 +276,9 @@ function finish(sending, result) {
     save.href = savedUrl;
     save.download = result.name;
     $("done-title").textContent = "Received and verified";
+    $("done-warning").textContent = RUNS.test(result.name)
+      ? "Careful: this kind of file can run programs on your computer. Open it only if you asked for it."
+      : "Verified means unchanged, not harmless: nobody scanned this file. Open it only if you expected it.";
     $("done-text").textContent = `${result.name}, ${size(result.bytes.length)}. `
       + (result.acknowledged ? "It is still only in this tab, so save it now." : "Tell them it arrived: the confirmation didn’t reach them.");
   }

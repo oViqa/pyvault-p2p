@@ -79,19 +79,30 @@ def run(tmp_path: Path):
         command.stop()
 
 
+def safety_code(s: Command, r: Command) -> str:
+    """Wait for both questions. Only the receiver sees the code."""
+    code = r.expect(r"Safety code:\s+(\d{3} \d{3})")
+    r.expect(r"it matches\?")
+    s.expect(r"six digits")
+    assert code not in s.text
+    return code
+
+
+def approve(s: Command, r: Command) -> None:
+    s.answer(safety_code(s, r) + "\n")
+    r.answer("y\n")
+
+
 @pytest.fixture
 async def pair(run, live, tmp_path: Path):
     (tmp_path / "demo.bin").write_bytes(b"secret-content" * 10_000)
 
-    def start(mode: str, *extra: str) -> tuple[Command, Command, str, str]:
+    def start(mode: str, *extra: str) -> tuple[Command, Command, str]:
         common = ("--server", live.url, "--transport", mode, *extra)
         s = run("send", "demo.bin", *common)
         room = s.expect(r"Room code: (\d{3}-\d{3})")
         r = run("receive", room, *common)
-        codes = [c.expect(r"Safety code:\s+(\d{3} \d{3})") for c in (s, r)]
-        for c in (s, r):
-            c.expect(r"same code\?")
-        return s, r, *codes  # type: ignore[return-value]
+        return s, r, safety_code(s, r)
 
     return start
 
@@ -102,9 +113,8 @@ async def in_thread(fn, *args):
 
 @pytest.mark.parametrize("mode", ["auto", "relay"])
 async def test_send_and_receive(pair, tmp_path: Path, mode: str) -> None:
-    s, r, code_s, code_r = await in_thread(pair, mode)
-    assert code_s == code_r
-    s.answer("y\n")
+    s, r, code = await in_thread(pair, mode)
+    s.answer(code + "\n")
     r.answer("yes\n")
     assert await in_thread(s.finish) == 0, s.text
     assert await in_thread(r.finish) == 0, r.text
@@ -120,6 +130,20 @@ async def test_enter_key_declines_and_the_other_side_stops_waiting(pair, tmp_pat
     r.answer("\n")
     assert await in_thread(r.finish) == 3, r.text
     assert await in_thread(s.finish) == 3, s.text  # its prompt was still open
+    assert not list((tmp_path / "received").iterdir())
+
+
+@pytest.mark.parametrize("typed", ["y", "wrong"])
+async def test_the_sender_cannot_approve_without_the_code(pair, tmp_path: Path, typed: str) -> None:
+    s, r, code = await in_thread(pair, "relay")
+    r.answer("y\n")  # as an attacker in the middle would answer
+    if typed == "wrong":
+        typed = f"{(int(code.replace(' ', '')) + 1) % 10**6:06d}"
+    for tries in range(1, 4):
+        s.answer(typed + "\n")
+        await in_thread(s.expect, r"(?s)" + r"not the code.*" * tries)
+    assert await in_thread(s.finish) == 3, s.text
+    assert await in_thread(r.finish) == 3, r.text
     assert not list((tmp_path / "received").iterdir())
 
 
@@ -140,8 +164,8 @@ def recorded(tmp_path: Path) -> set[tuple[str, str, int | None, str, bool]]:
 async def test_history_holds_nothing_private(
     pair, run, live, tmp_path: Path, mode: str, path: str
 ) -> None:
-    s, r, sas, _ = await in_thread(pair, mode, "--history")
-    s.answer("y\n")
+    s, r, sas = await in_thread(pair, mode, "--history")
+    s.answer(sas + "\n")
     r.answer("y\n")
     assert await in_thread(s.finish) == 0, s.text
     assert await in_thread(r.finish) == 0, r.text
@@ -195,8 +219,8 @@ async def test_broken_history_does_not_change_the_result(pair, tmp_path: Path) -
     broken = tmp_path / "data" / "history.db"
     broken.write_bytes(b"not a database" * 100)
     broken.chmod(0o600)
-    s, r, *_ = await in_thread(pair, "auto", "--history")
-    s.answer("y\n")
+    s, r, code = await in_thread(pair, "auto", "--history")
+    s.answer(code + "\n")
     r.answer("y\n")
     for c in (s, r):
         assert await in_thread(c.finish) == 0, c.text
@@ -216,9 +240,7 @@ async def test_stop_signals_clean_up_like_ctrl_c(run, live, tmp_path: Path, name
     def transfer() -> tuple[int, int]:
         s = run("send", "big.bin", *common)
         r = run("receive", s.expect(r"Room code: (\d{3}-\d{3})"), *common)
-        for c in (s, r):
-            c.expect(r"same code\?")
-            c.answer("y\n")
+        approve(s, r)
         r.expect(r"[1-9]\d*\.\d / 4096\.0 MiB")
         assert os.listdir(tmp_path / "received")
         r.process.send_signal(getattr(signal, name))
@@ -237,9 +259,7 @@ async def test_name_that_the_output_encoding_lacks(run, live, tmp_path: Path) ->
         cp1252 = {"PYTHONIOENCODING": "cp1252"}
         s = run("send", "\u062a\u0642\u0631\u064a\u0631.pdf", *common, env=cp1252)
         r = run("receive", s.expect(r"Room code: (\d{3}-\d{3})"), *common, env=cp1252)
-        for c in (s, r):
-            c.expect(r"same code\?")
-            c.answer("y\n")
+        approve(s, r)
         return s.finish(), r.finish()
 
     assert await in_thread(transfer) == (0, 0)

@@ -41,4 +41,4 @@ echo
 echo "Open this on both computers:  $ADDRESS"
 echo "Access secret: the PYVAULT_DEMO_SECRET line in .env. Share it privately."
 echo
-.venv/bin/pyvault serve --public-demo --web --web-origin "$ADDRESS" --stats --port "$PORT"
+.venv/bin/pyvault serve --public-demo --behind-cloudflare --web --web-origin "$ADDRESS" --stats --port "$PORT"

@@ -1,0 +1,157 @@
+"""The service as an ASGI application, in a real ASGI server."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+
+import pytest
+import uvicorn
+from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed, InvalidStatus
+
+from pyvault.config import DEMO_SECRET_ENV, MAX_SIGNAL_MESSAGE, ServerLimits
+from pyvault.exceptions import DeclinedError, PyVaultError, UsageError
+from pyvault.file_manager import SourceFile
+from pyvault.peer_transfer import receive_file, send_file
+from pyvault.signaling_server import dumps
+from pyvault.transport import host_session, join_session
+from pyvault.vercel_app import HOST_VARIABLES, Service, create_app
+
+SECRET = "correct horse battery staple"  # noqa: S105
+SITE = "https://site.example"
+
+
+def quiet(_: object) -> None:
+    pass
+
+
+@pytest.fixture
+async def site():
+    service = Service(SECRET, {SITE}, ServerLimits(max_join_per_window=3, max_connections=5))
+    config = uvicorn.Config(service, "127.0.0.1", 0, log_level="warning")
+    server = uvicorn.Server(config)
+    task = asyncio.ensure_future(server.serve())
+    while not server.started:
+        await asyncio.sleep(0.01)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    yield service, f"ws://127.0.0.1:{port}"
+    server.should_exit = True
+    await task
+
+
+async def transfer(url: str, path: Path, out: Path, approve: bool):
+    room = asyncio.get_running_loop().create_future()
+    codes: list[str] = []
+
+    async def sender():
+        link = await host_session(url, "auto", "127.0.0.1", None, SECRET, quiet, room.set_result)
+        return await send_file(link, SourceFile(path), ask)
+
+    async def receiver():
+        link = await join_session(url, await room, "auto", [], SECRET, quiet)
+        return await receive_file(link, out, ask)
+
+    async def ask(code: str) -> bool:
+        codes.append(code)
+        return approve
+
+    results = await asyncio.gather(sender(), receiver(), return_exceptions=True)
+    assert len(codes) == 2 and codes[0] == codes[1]
+    return results
+
+
+@pytest.mark.parametrize("size", [0, 65_537, 5 * 2**20])
+async def test_transfer(site, tmp_path: Path, size: int) -> None:
+    service, url = site
+    (out := tmp_path / "out").mkdir()
+    (path := tmp_path / "a.bin").write_bytes(os.urandom(size))
+    sent, received = await transfer(url, path, out, approve=True)
+    digest = hashlib.sha256((out / "a.bin").read_bytes()).hexdigest()
+    assert sent.sha256 == received.sha256 == digest
+    for _ in range(100):
+        if not service.active:
+            break
+        await asyncio.sleep(0.02)
+    assert service.active == service.relay.active_sessions == len(service.rendezvous.rooms) == 0
+
+
+async def test_refusal(site, tmp_path: Path) -> None:
+    (out := tmp_path / "out").mkdir()
+    (path := tmp_path / "a.bin").write_bytes(b"x")
+    for result in await transfer(site[1], path, out, approve=False):
+        assert isinstance(result, DeclinedError)
+    assert list(out.iterdir()) == []
+
+
+async def ask_room(url: str, **extra: str) -> dict[str, object]:
+    async with connect(url + "/signal", additional_headers=extra) as ws:
+        await ws.send(dumps("join", room="000000", caps=["relay"], access=SECRET))
+        return json.loads(await ws.recv())
+
+
+async def test_admission(site) -> None:
+    _, url = site
+    with pytest.raises(PyVaultError, match="access_denied"):
+        await join_session(url, "000000", "auto", [], "a wrong secret of enough length", quiet)
+    for headers in ({"Origin": "https://evil.example"}, {"Origin": "null"}):
+        with pytest.raises(InvalidStatus):
+            await ask_room(url, **headers)
+    with pytest.raises(InvalidStatus):
+        async with connect(url + "/other"):
+            pass
+    assert (await ask_room(url, Origin=SITE))["code"] == "room_unavailable"
+    for _ in range(3):
+        last = await ask_room(url, **{"X-Real-IP": "203.0.113.1"})
+    assert last["code"] == "room_unavailable"
+    assert (await ask_room(url, **{"X-Real-IP": "203.0.113.1"}))["code"] == "rate_limited"
+    assert (await ask_room(url, **{"X-Real-IP": "203.0.113.2"}))["code"] == "room_unavailable"
+
+
+async def test_limits(site) -> None:
+    service, url = site
+    async with connect(url + "/signal") as ws:
+        await ws.send("x" * (MAX_SIGNAL_MESSAGE + 1))
+        with pytest.raises(ConnectionClosed):
+            while True:
+                await ws.recv()
+    waiting = [await connect(url + "/signal") for _ in range(5)]
+    with pytest.raises(InvalidStatus):
+        await connect(url + "/signal")
+    for ws in waiting:
+        await ws.close()
+
+
+async def test_pages(site) -> None:
+    async def get(path: str, method: str = "GET") -> tuple[int, str, bytes]:
+        reader, writer = await asyncio.open_connection("127.0.0.1", int(site[1].rsplit(":", 1)[1]))
+        writer.write(f"{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".encode())
+        head, _, body = (await reader.read(1_000_000)).partition(b"\r\n\r\n")
+        while more := await reader.read(1_000_000):
+            body += more
+        writer.close()
+        return int(head.split()[1]), head.decode().lower(), body
+
+    status, head, body = await get("/")
+    assert status == 200 and b"PyVaultP2P" in body
+    assert "content-security-policy: default-src 'none'" in head
+    assert json.loads((await get("/api/info"))[2]) == {"access_required": True}
+    for path in ("/../pyproject.toml", "/app.py", "/web/index.html", "/js/"):
+        assert (await get(path))[0] == 404
+    assert (await get("/", "POST"))[0] == 405
+    assert (await get("/", "HEAD"))[2] == b""
+
+
+def test_it_does_not_start_without_a_secret(monkeypatch) -> None:
+    for name in HOST_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    for weak in ("", "short"):
+        monkeypatch.setenv(DEMO_SECRET_ENV, weak)
+        with pytest.raises(UsageError):
+            create_app()
+    monkeypatch.setenv(DEMO_SECRET_ENV, SECRET)
+    monkeypatch.setenv("VERCEL_PROJECT_PRODUCTION_URL", "p2p.example")
+    assert create_app().origins == {"https://p2p.example"}

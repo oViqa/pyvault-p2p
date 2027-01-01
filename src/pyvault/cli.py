@@ -23,10 +23,12 @@ import typer
 from . import __version__
 from . import history as store
 from .config import (
+    CLOUDFLARE_IP_HEADER,
     DEMO_SECRET_ENV,
+    MIN_SECRET_LEN,
     MONGO_URI_ENV,
-    PUBLIC_DEMO_RELAY_BYTE_CAP,
-    PUBLIC_DEMO_RELAY_LIFETIME_S,
+    PUBLIC_DEMO_LIMITS,
+    SAFETY_CODE_TRIES,
     ServerLimits,
     resolve_server,
 )
@@ -48,8 +50,6 @@ probe_app = typer.Typer(
 app.add_typer(probe_app, name="probe")
 history_app = typer.Typer(no_args_is_help=True, help="Transfers recorded with --history.")
 app.add_typer(history_app, name="history")
-
-MIN_SECRET_LEN = 20
 
 
 def _version(value: bool) -> None:
@@ -157,6 +157,13 @@ def serve(
             "This computer is always allowed with --web.",
         ),
     ] = None,
+    behind_cloudflare: Annotated[
+        bool,
+        typer.Option(
+            "--behind-cloudflare",
+            help="Count visitors by the address that a Cloudflare tunnel on this computer reports.",
+        ),
+    ] = False,
     stats: Annotated[
         bool,
         typer.Option(
@@ -175,6 +182,8 @@ def serve(
         origins = [check_origin(o) for o in web_origin or []]
     except PyVaultError as exc:
         raise typer.BadParameter(str(exc)) from None
+    if behind_cloudflare and not _is_loopback(host):
+        raise typer.BadParameter("--behind-cloudflare needs the tunnel here; use --host 127.0.0.1")
     mongo_uri = os.environ.get(MONGO_URI_ENV) if stats else None
     if stats and not mongo_uri:
         raise typer.BadParameter(f"--stats needs the MongoDB address in ${MONGO_URI_ENV}")
@@ -191,11 +200,7 @@ def serve(
         if len(secret) < MIN_SECRET_LEN:
             typer.secho(f"error: secret must be at least {MIN_SECRET_LEN} characters", err=True)
             raise typer.Exit(int(ExitCode.USAGE))
-        limits = ServerLimits(
-            relay_byte_cap=PUBLIC_DEMO_RELAY_BYTE_CAP,
-            max_relay_sessions=2,
-            relay_session_lifetime_s=PUBLIC_DEMO_RELAY_LIFETIME_S,
-        )
+        limits = PUBLIC_DEMO_LIMITS
     typer.echo(f"pyvault service on ws://{host}:{port}  (paths /signal, /relay, /healthz)")
     if public_demo:
         typer.echo("public-demo mode: secret required, relay cap 64 MiB and 30 min per session")
@@ -209,7 +214,8 @@ def serve(
         typer.echo("Press Ctrl+C to stop. No file, name, address or code is stored.")
     else:
         typer.echo("Press Ctrl+C to stop. Nothing is stored on disk.")
-    _run(_serve(host, port, limits, secret, origins, web, mongo_uri))
+    header = CLOUDFLARE_IP_HEADER if behind_cloudflare else None
+    _run(_serve(host, port, limits, secret, origins, web, mongo_uri, header))
 
 
 async def _serve(
@@ -220,20 +226,20 @@ async def _serve(
     origins: list[str],
     web: bool,
     mongo_uri: str | None,
+    header: str | None,
 ) -> None:
     from .signaling_server import run_forever
-    from .web_files import Page, load_pages
+    from .web_files import Page, service_pages
 
     if not web:
-        await run_forever(host, port, limits, secret)
+        await run_forever(host, port, limits, secret, client_ip_header=header)
         return
 
-    info = Page("application/json", b'{"access_required":%s}' % (b"true" if secret else b"false"))
-    pages = load_pages() | {"/api/info": lambda: info}
+    pages = service_pages(secret is not None)
     if mongo_uri is None:
-        off = Page("application/json", b'{"status":"off"}')
-        pages["/api/stats"] = lambda: off
-        await run_forever(host, port, limits, secret, web_origins=origins, pages=pages)
+        await run_forever(
+            host, port, limits, secret, web_origins=origins, pages=pages, client_ip_header=header
+        )
         return
 
     try:
@@ -250,6 +256,7 @@ async def _serve(
             web_origins=origins,
             pages=pages,
             on_session_end=store.record,
+            client_ip_header=header,
         )
 
 
@@ -356,8 +363,8 @@ def _discard_typed_input() -> None:
             termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
 
 
-async def _ask_safety_code(sas: str) -> bool:
-    """Show the code and wait for the answer without blocking the event loop."""
+async def _read_line(prompt: str) -> str:
+    """Ask one question without blocking the event loop."""
     loop = asyncio.get_running_loop()
     answer: asyncio.Future[bytes] = loop.create_future()
 
@@ -373,10 +380,7 @@ async def _ask_safety_code(sas: str) -> bool:
         with contextlib.suppress(RuntimeError):  # the program is already ending
             loop.call_soon_threadsafe(deliver, data)
 
-    _discard_typed_input()
-    typer.secho(f"\nSafety code:  {sas}", bold=True)
-    typer.echo("Compare it with the other person, in person or by phone, not in a chat.")
-    typer.echo("Do both screens show the same code? [y/N] ", nl=False)
+    typer.echo(prompt, nl=False)
     # A daemon thread, not input(): if the other side refuses, this side must not stay blocked.
     threading.Thread(target=read, daemon=True).start()
     try:
@@ -386,7 +390,33 @@ async def _ask_safety_code(sas: str) -> bool:
         raise
     if not data:
         raise EOFError
-    return data.strip().lower() in (b"y", b"yes")
+    return data.decode("utf-8", "replace").strip()
+
+
+async def _read_safety_code_aloud(sas: str) -> bool:
+    """Receiver: show the code. The sender types it, so here a person only reports the result."""
+    _discard_typed_input()
+    typer.secho(f"\nSafety code:  {sas}", bold=True)
+    typer.echo("Read it to the other person, in person or by phone, not in a chat.")
+    answer = await _read_line("Did they say that it matches? [y/N] ")
+    return answer.lower() in ("y", "yes")
+
+
+async def _type_their_safety_code(sas: str) -> bool:
+    """Sender: type what the other person reads aloud. The file depends on this check, so the code
+    is never shown here: nobody can approve without having heard the other side."""
+    _discard_typed_input()
+    typer.echo("\nAsk the other person to read their safety code, in person or by phone.")
+    for left in range(SAFETY_CODE_TRIES - 1, -1, -1):
+        typed = await _read_line("Type their six digits (Enter alone stops): ")
+        if not typed:
+            return False
+        if typed.replace(" ", "").replace("-", "") == sas.replace(" ", ""):
+            return True
+        typer.secho("This is not the code of this connection.", fg="red")
+        if left:
+            typer.echo("Ask them to read it again. If it still differs, stop.")
+    return False
 
 
 class _ProgressLine:
@@ -510,7 +540,7 @@ def send(
         try:
             path = await host_session(url, mode, bind, advertise, access, typer.echo, on_room)
             attempt.path = path.kind
-            result = await send_file(path, source, _ask_safety_code, attempt.line)
+            result = await send_file(path, source, _type_their_safety_code, attempt.line)
             attempt.done = True
         finally:
             attempt.line.finish()
@@ -566,7 +596,7 @@ def receive(
         attempt.path = path.kind
         try:
             result = await receive_file(
-                path, folder, _ask_safety_code, attempt.line, on_metadata, on_saved=on_saved
+                path, folder, _read_safety_code_aloud, attempt.line, on_metadata, on_saved=on_saved
             )
             attempt.done = True
         finally:
