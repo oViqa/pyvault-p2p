@@ -8,7 +8,7 @@ fibres and a dashboard. Both have the same service and the same security fixes: 
 addresses behind Cloudflare, a safety code that the sender must type, a warning on received files, and all findings of the review of 1 Jan 2027
 ([security_review.md](security_review.md)). Both can run on Vercel (`app.py`, `vercel.json`).
 
-Last passing commands on CPython 3.12, Linux (WSL2): all `pytest` tests in parallel parts (496 on `v1`, 500 on `v2`),
+Last passing commands on CPython 3.12, Linux (WSL2): all `pytest` tests in parallel parts (500 on `v1`, 504 on `v2`),
 JavaScript tests, ruff, mypy, bandit, pip-audit, and a local `vercel build`. Python 3.11 and Windows not rerun.
 
 **Room code valid for 5 minutes, 1 Jan 2027:** it was 2 minutes. On Vercel it is 4 min 50 s, because Vercel cuts every

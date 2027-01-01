@@ -13,8 +13,16 @@ from urllib.parse import urlsplit
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
 
-from .config import MAX_SIGNAL_MESSAGE, PAIRING_WAIT_S, SIGNAL_PATH, SIGNAL_VERSION
-from .exceptions import SignalingError, UsageError
+from .config import (
+    JOIN_TRIES,
+    MAX_SIGNAL_MESSAGE,
+    PAIRING_WAIT_S,
+    RETRY_DELAY_S,
+    SIGNAL_PATH,
+    SIGNAL_VERSION,
+    WRONG_INSTANCE,
+)
+from .exceptions import SignalingError, UsageError, WrongInstanceError
 from .relay import close_ws
 from .signaling_server import BadMessage, parse_signal
 
@@ -122,6 +130,8 @@ class SignalingClient:
         except BadMessage as exc:
             raise SignalingError("malformed message from rendezvous service") from exc
         if msg["type"] == "error":
+            if msg["code"] == WRONG_INSTANCE:
+                raise WrongInstanceError("rendezvous refused: room_unavailable")
             raise SignalingError(f"rendezvous refused: {safe_code(msg['code'])}")
         return msg
 
@@ -144,8 +154,17 @@ class SignalingClient:
         return _pair_info(msg)
 
     async def join(self, room: str, caps: list[str]) -> PairInfo:
-        await self._send("join", room=room, caps=caps)
-        msg = await self._recv(10.0)
+        for left in reversed(range(JOIN_TRIES)):
+            await self._send("join", room=room, caps=caps)
+            try:
+                msg = await self._recv(10.0)
+                break
+            except WrongInstanceError:
+                if not left:
+                    raise
+            await close_ws(self.ws)
+            await asyncio.sleep(RETRY_DELAY_S)
+            await self.__aenter__()  # a new connection can reach another copy of the service
         if msg["type"] != "paired":
             raise SignalingError("unexpected rendezvous reply")
         return _pair_info(msg)

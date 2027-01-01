@@ -33,6 +33,6 @@ Hiba asked for a permanent address. The free plan of Vercel runs Python function
 service runs there through a small ASGI adapter (`src/pyvault/vercel_app.py`). Rooms, tokens, limits and pages are
 the same code. No dependency was added to the product; `uvicorn` is used only by the tests.
 
-Accepted consequences: Vercel can change the page (threat model), a connection lasts at most 300 s, and two people can
-fail to meet when two instances run. A shared store such as Redis would solve the last point, but it would hold room
-codes and relay tokens outside the process. An access secret stays mandatory, as for every public service.
+Accepted consequences: Vercel can change the page (threat model) and a connection lasts at most 300 s. When several
+instances run, a client connects again until it reaches the one that knows its room ([protocol.md](../protocol.md) §5). A
+shared store such as Redis would avoid that, but it would hold room codes and relay tokens outside the process. An access secret stays mandatory, as for every public service.

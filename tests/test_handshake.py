@@ -380,6 +380,19 @@ async def test_abort_is_never_returned_as_data() -> None:
     assert b.closed
 
 
+async def test_cancelled_while_waiting_still_tells_the_peer() -> None:
+    """Ctrl+C between two pieces: the peer must read "stopped", not "connection lost"."""
+    _, _, sender, receiver = await confirmed_pair()
+    waiting = asyncio.ensure_future(receiver.receive({MsgType.DATA_CHUNK}))
+    await asyncio.sleep(0.01)
+    waiting.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiting
+    await receiver.abort("cancelled")
+    with pytest.raises(PeerAbortedError):
+        await sender.receive({MsgType.TRANSFER_RESULT}, 1)
+
+
 async def test_forged_record_closes_the_transport() -> None:
     a, b, s, r = await confirmed_pair()
     a.tamper = lambda body: _flip(body, -1)

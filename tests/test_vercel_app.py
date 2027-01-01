@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import os
+import random
 import re
 from pathlib import Path
 
@@ -20,12 +21,24 @@ from pyvault.config import (
     ROOM_UNPAIRED_LIFETIME_S,
     ServerLimits,
 )
-from pyvault.exceptions import DeclinedError, PyVaultError, UsageError
+from pyvault.exceptions import (
+    ConnectivityError,
+    DeclinedError,
+    PyVaultError,
+    UsageError,
+    WrongInstanceError,
+)
 from pyvault.file_manager import SourceFile
 from pyvault.peer_transfer import receive_file, send_file
 from pyvault.signaling_server import dumps
-from pyvault.transport import host_session, join_session
-from pyvault.vercel_app import HOST_VARIABLES, AsgiConnection, Service, create_app
+from pyvault.transport import RelayTransport, host_session, join_session
+from pyvault.vercel_app import (
+    HOST_VARIABLES,
+    VERCEL_LIMITS,
+    AsgiConnection,
+    Service,
+    create_app,
+)
 
 SECRET = "correct horse battery staple"  # noqa: S105
 SITE = "https://site.example"
@@ -159,6 +172,47 @@ def test_rooms_end_before_the_host_or_the_page_gives_up(monkeypatch) -> None:
     script = (root / "src/pyvault/web/js/pairing.js").read_text()
     wait = re.search(r"PAIRING_MS = ([\d_]+)", script)
     assert wait and int(wait[1]) / 1000 >= ROOM_UNPAIRED_LIFETIME_S + 5
+
+
+@pytest.fixture
+async def two_instances(monkeypatch):
+    """What Vercel can do: each connection reaches one of two copies, which share nothing."""
+    monkeypatch.setattr("pyvault.signaling_client.RETRY_DELAY_S", 0.01)
+    monkeypatch.setattr("pyvault.transport.RETRY_DELAY_S", 0.01)
+    copies = [Service(SECRET, {SITE}, VERCEL_LIMITS) for _ in range(2)]
+    order = random.Random(7)  # noqa: S311 - a test that always takes the same way
+
+    async def front(scope, receive, send):
+        await order.choice(copies)(scope, receive, send)
+
+    server = uvicorn.Server(uvicorn.Config(front, port=0, log_level="error", lifespan="off"))
+    task = asyncio.ensure_future(server.serve())
+    while not server.started:
+        await asyncio.sleep(0.01)
+    yield copies, f"ws://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+    server.should_exit = True
+    await task
+
+
+async def test_two_people_on_two_instances_find_each_other(two_instances, tmp_path: Path) -> None:
+    copies, url = two_instances
+    (path := tmp_path / "a.bin").write_bytes(os.urandom(70_000))
+    for i in range(6):
+        (out := tmp_path / str(i)).mkdir()
+        await transfer(url, path, out, approve=True)
+        assert (out / "a.bin").read_bytes() == path.read_bytes()
+        await until(lambda: not any(c.active or c.relay.active_sessions for c in copies))
+
+
+async def test_a_wrong_code_still_ends_with_a_clear_answer(two_instances) -> None:
+    assert (await ask_room(two_instances[1]))["code"] == "wrong_instance"
+    with pytest.raises(WrongInstanceError, match="room_unavailable"):
+        await join_session(two_instances[1], "000000", "auto", [], SECRET, quiet)
+
+
+async def test_an_unknown_relay_token_ends_too(two_instances) -> None:
+    with pytest.raises(ConnectivityError, match="does not know"):
+        await RelayTransport.open(two_instances[1], "x" * 43)
 
 
 def test_it_does_not_start_without_a_secret(monkeypatch) -> None:

@@ -30,9 +30,18 @@ from .config import (
     MAX_FRAME_SIZE,
     RELAY_MAX_QUEUE,
     RELAY_PATH,
+    RELAY_TRIES,
+    RETRY_DELAY_S,
     SIGNAL_VERSION,
+    WRONG_INSTANCE,
 )
-from .exceptions import ConnectionLostError, ConnectivityError, ProtocolError, UsageError
+from .exceptions import (
+    ConnectionLostError,
+    ConnectivityError,
+    ProtocolError,
+    UsageError,
+    WrongInstanceError,
+)
 from .protocol import decode_frame, encode_frame, read_frame
 from .relay import close_ws
 from .signaling_client import (
@@ -102,6 +111,14 @@ class RelayTransport:
 
     @classmethod
     async def open(cls, server: str, token: str, wait: float = 65.0) -> RelayTransport:
+        for _ in range(RELAY_TRIES - 1):
+            with contextlib.suppress(WrongInstanceError):
+                return await cls._open(server, token, wait)
+            await asyncio.sleep(RETRY_DELAY_S)
+        return await cls._open(server, token, wait)
+
+    @classmethod
+    async def _open(cls, server: str, token: str, wait: float) -> RelayTransport:
         url = ws_url(server, RELAY_PATH)
         try:
             ws = await connect(
@@ -124,6 +141,8 @@ class RelayTransport:
             msg = json.loads(raw) if isinstance(raw, str) else None
             if not isinstance(msg, dict) or msg.get("type") != "relay_ready":
                 code = msg.get("code") if isinstance(msg, dict) else None
+                if code == WRONG_INSTANCE:
+                    raise WrongInstanceError("the relay does not know this session")
                 raise ConnectivityError(f"relay refused: {safe_code(code)}")
         except (ConnectionClosed, TimeoutError, ValueError, RecursionError) as exc:
             await close_ws(ws)

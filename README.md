@@ -7,7 +7,7 @@ with an optional website in plain JavaScript.
 > **Academic prototype, not production software.**
 > Status (1 Jan 2027): encrypted file transfer with `pyvault send` and `pyvault receive` works on one
 > computer and, through the relay, **between two computers on two networks** (5 MiB files, both
-> directions). The website works in Chrome. 496 automated tests pass. See [What works today](#what-works-today).
+> directions). The website works in Chrome. 500 automated tests pass. See [What works today](#what-works-today).
 
 ---
 

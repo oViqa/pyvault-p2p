@@ -78,8 +78,8 @@ attacker. Visitors have no practical way to check the page. The page says this o
 
 **On Vercel** (`src/pyvault/vercel_app.py`): Vercel hosts the page and ends TLS, so it is in the third column
 above: it must be trusted not to change the page. It also sees visitors' addresses and, like any relay, sizes and times.
-An access secret is required. Rooms live in the memory of one instance; if Vercel starts a second one, two people may not
-find each other. A connection ends after at most 300 s, so a room there lives 290 s.
+An access secret is required. Rooms live in the memory of one instance. Vercel can run several: then a client connects again, a limited
+number of times, until it reaches the one that knows its room. A connection ends after at most 300 s, so a room there lives 290 s.
 
 Lost in a browser, compared with the command line: private file permissions, flushing to disk, the
 guarantee of never overwriting (the browser decides), and the direct path.
