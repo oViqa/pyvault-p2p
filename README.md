@@ -1,15 +1,46 @@
+````
+██████╗ ██╗   ██╗██╗   ██╗ █████╗ ██╗   ██╗██╗  ████████╗        ██████╗ ██████╗ ██████╗
+██╔══██╗╚██╗ ██╔╝██║   ██║██╔══██╗██║   ██║██║  ╚══██╔══╝        ██╔══██╗╚════██╗██╔══██╗
+██████╔╝ ╚████╔╝ ██║   ██║███████║██║   ██║██║     ██║           ██████╔╝ █████╔╝██████╔╝
+██╔═══╝   ╚██╔╝  ╚██╗ ██╔╝██╔══██║██║   ██║██║     ██║           ██╔═══╝ ██╔═══╝ ██╔═══╝
+██║        ██║    ╚████╔╝ ██║  ██║╚██████╔╝███████╗██║           ██║     ███████╗██║
+╚═╝        ╚═╝     ╚═══╝  ╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝           ╚═╝     ╚══════╝╚═╝
+````
+
 # PyVaultP2P
 
 **Send one file between two computers, end-to-end encrypted, over a direct connection or a live
 relay that stores nothing.** Written in Python with `asyncio`, `websockets` and `cryptography`,
-with an optional website in plain JavaScript.
+with a website in plain JavaScript.
 
-> **Academic prototype, not production software.**
-> Status (1 Jan 2027): encrypted file transfer with `pyvault send` and `pyvault receive` works on one
-> computer and, through the relay, **between two computers on two networks** (5 MiB files, both
-> directions). The website works on one computer in Chrome. 499 automated tests pass. See [What works today](#what-works-today).
+[**Live site**](https://p2p-vault-v2.vercel.app) (asks for an access secret) ·
+[Install](#install) · [Command line](#send-a-file-one-machine) · [Protocol](docs/protocol.md) ·
+[Threat model](docs/threat_model.md) · [Tests](docs/test_results.md)
 
----
+![Home page of the website: Send a file. Only they can open it.](docs/images/home.webp)
+
+> **Academic prototype, not production software.** ENSA cybersecurity project, 2026-2027. It has had AI
+> security reviews, never a professional audit. 499 automated tests pass. See [what works today](#what-works-today).
+
+## The website
+
+Scrolling plays the steps of a transfer, drawn live with WebGL, and ends in the dashboard.
+
+![Six scenes: send a file, find each other, make the same key, check out loud, encrypt in pieces, check the fingerprint](docs/images/film.webp)
+
+| | |
+|---|---|
+| ![Dashboard](docs/images/dashboard.webp) **Dashboard.** Send on the left, receive on the right. | ![Room code](docs/images/room-code.webp) **Room code.** Six digits bring two browsers together, once, for two minutes. |
+| ![Safety code](docs/images/safety-code.webp) **Safety code.** One person reads it aloud, the other types it. A difference means that someone may be in between. | ![Refused](docs/images/refused.webp) **Refused.** After three wrong codes everything stops, and no file is saved. |
+| ![Transfer](docs/images/transfer.webp) **Transfer.** Every piece is encrypted in the tab before it leaves. | ![Verified](docs/images/verified.webp) **Verified.** "Save file" appears only when the SHA-256 fingerprint matches. |
+
+<details>
+<summary>On a phone screen, and in the terminal</summary>
+
+![Four screens at phone size](docs/images/phone.webp)
+
+![A complete transfer with pyvault send and pyvault receive](docs/images/terminal.webp)
+</details>
 
 ## How it works
 
@@ -30,8 +61,8 @@ with an optional website in plain JavaScript.
 2. The sender tells the receiver the code (aloud, by message…).
 3. The receiver joins with the code. The room is consumed and can never be reused.
 4. The receiver tries a direct TCP connection; if that fails, both connect to the relay.
-5. Both sides run an X25519 handshake, and both people compare a 6-digit safety code (SAS). Then
-   the file travels in AES-256-GCM encrypted 64 KiB chunks and is verified with SHA-256.
+5. Both sides run an X25519 handshake. The receiver reads a 6-digit safety code (SAS) aloud and the
+   sender types it. Then the file travels in AES-256-GCM encrypted 64 KiB chunks and is verified with SHA-256.
 
 The service never sees keys, file names, sizes or contents. The relay only forwards frames.
 
@@ -52,7 +83,8 @@ The service never sees keys, file names, sizes or contents. The relay only forwa
 | File transfer, `send` / `receive`: no overwriting, saved only after SHA-256 check | ✅ works on one machine and between two networks |
 | Memory below 50 MB per peer (files up to 2 100 MiB, Linux and Windows) | ✅ measured 23 Dec |
 | Opt-in local history (`--history`, `pyvault history list`), without names, codes or addresses | ✅ implemented and tested |
-| Website (`serve --web`): browser to browser, and browser with the command line, up to 50 MiB | ✅ works on one machine in Chrome. Other browsers and two networks: ⏳ not verified |
+| Website (`serve --web`): browser to browser, and browser with the command line, up to 50 MiB | ✅ works in Chrome, on one machine and on the live site. Firefox and Safari: ⏳ not verified |
+| The same website on Vercel, free plan ([v2](https://p2p-vault-v2.vercel.app), and [v1](https://p2p-vault-v1.vercel.app) with the first design) | ✅ online since 1 Jan 2027, 50 MiB transfer verified |
 | Anonymous session statistics in MongoDB (`--stats`) | ✅ implemented and tested |
 
 ## Install
@@ -192,6 +224,14 @@ uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run ban
 Test markers: `slow` (large files, benchmarks) and `external` (needs a tunnel or a second
 device) are skipped by default.
 
+## Branches
+
+| Branch | Content |
+|---|---|
+| `main` | The current version, the same as `v2` |
+| `v2` | Website with light fibres and a dashboard, online at <https://p2p-vault-v2.vercel.app> |
+| `v1` | Website with the first design, online at <https://p2p-vault-v1.vercel.app> |
+
 ## Project layout
 
 ```
@@ -210,6 +250,7 @@ src/pyvault/
   diagnostics.py       connectivity probe (unencrypted)
   cli.py               the `pyvault` command
   web_files.py, web/   the website: page, styles, JavaScript client
+  vercel_app.py        the same service for Vercel (started by app.py)
   stats.py             anonymous session statistics in MongoDB
 scripts/               start the website and a local MongoDB
 tests/                 unit tests, whole transfers, and the real commands on pseudo-terminals
@@ -228,7 +269,7 @@ docs/                  design, protocol, threat model, decisions, guides
 | [docs/protocol.md](docs/protocol.md) | Wire protocol v2 specification |
 | [docs/threat_model.md](docs/threat_model.md) | Attackers, assets and mitigations |
 | [docs/decisions/](docs/decisions/) | Architecture decision records |
-| [docs/security_review.md](docs/security_review.md) | Three AI security reviews: findings, fixes, accepted risks |
+| [docs/security_review.md](docs/security_review.md) | AI security reviews: findings, fixes, accepted risks |
 | [docs/test_results.md](docs/test_results.md) | Every recorded test and measurement, and what was not run |
 | [docs/cahier_des_charges_fr.md](docs/cahier_des_charges_fr.md) | Project specification (French), [English version](docs/cahier_des_charges_en.md) |
 | [docs/guide_utilisateur_fr.md](docs/guide_utilisateur_fr.md) | User guide (French), [English version](docs/guide_utilisateur_en.md) |

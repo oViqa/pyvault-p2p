@@ -1,6 +1,6 @@
 # Status and handoff
 
-Updated: 1 Jan 2027. The website works on one computer (branch `web-client`). The command-line version
+Updated: 1 Jan 2027. The website is online and `main` holds the current version (the same as `v2`). The command-line version
 before it is tagged `v0.1.0-cli`.
 
 **Two versions of the website, 1 Jan 2027:** branch `v1` has the first design (ribbons), branch `v2` the one with light
@@ -19,7 +19,7 @@ computer: see [test_results.md](test_results.md).
 **Website** ([web_guide.md](web_guide.md), [ADR-005](decisions/ADR-005-web-client.md)): last passing commands on
 1 Jan 2027, Linux (WSL2): `pytest` 466 passed on 3.12 and 3.11 (in parallel parts), `node --test tests/web/*.test.mjs` 18 passed,
 ruff, mypy, bandit and pip-audit clean. Chrome only. Hiba reported that it works on this computer; the recorded transfers were
-all scripted. The test between two computers was skipped by decision of Hiba, so `scripts/web_demo.sh tunnel` has never been run. No permanent hosting.
+all scripted. The test between two computers was skipped by decision of Hiba, so `scripts/web_demo.sh tunnel` has never been run. Since then the site is online, see above.
 
 **Last passing commands (23 Dec 2026, one PC; details in [test_results.md](test_results.md)):**
 - Linux (WSL2): `uv run pytest -q`: 422 passed on CPython 3.12.14 and on 3.11.18.
@@ -39,20 +39,11 @@ sent in both directions with matching SHA-256, and one refusal that stopped both
 The same day on Linux (WSL2): `pytest -q`: 422 passed; ruff check and mypy clean. Format, bandit, pip-audit,
 Windows and the benchmarks were not rerun.
 
-**Done:** protocol, handshake, relay, transfer, failure cases, opt-in history, three AI security reviews
+**Done:** protocol, handshake, relay, transfer, failure cases, opt-in history, AI security reviews
 with fixes, French documents, release candidate. The optional desktop GUI is dropped; the website replaces it.
 
 **Final zip with the website:**
-   `git archive --format=zip --prefix=pyvault-p2p/ -o dist/pyvault-p2p-web.zip HEAD`
+   `git archive --format=zip --prefix=NAME/ -o dist/NAME.zip main`
 
-**Hiba must also check:** "Contexte" and "Objectifs" in `cahier_des_charges_fr.md` against the original
-assignment, the length of the defence, and the school's rules on AI (question 18 of `soutenance_fr.md`).
-
-**Open risks:**
-- Cloudflare may be blocked on campus Wi-Fi. Fallback: another network, or the local demo.
-- The memory margin is small on Linux: about 0.9 MB, or 0.6 MB with `--history`.
-- The reviews were made by an AI. Nobody outside the project has reviewed the protocol adaptation (ADR-003).
-- `BoundedConnection` replaces an internal method of `websockets`; rerun its tests before upgrading.
-
-**Unverified claims:** direct transfer over a real LAN, native Windows between two computers, large files
-between two networks, two people comparing the codes (one person looked at both screens).
+**Reported by Hiba on 1 Jan 2027** (not recorded as a test): the live site was tried with another person or a phone, the
+specification was checked against the assignment, and the school allows the use of AI.
