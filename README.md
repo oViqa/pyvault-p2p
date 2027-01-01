@@ -175,7 +175,7 @@ safety code question counts as "no": 3).
 | You see | Cause |
 |---|---|
 | `No such command 'host'` | It's `pyvault probe host`, not `pyvault host` |
-| `rendezvous refused: room_unavailable` | Wrong code, already used, or more than 120 s old |
+| `rendezvous refused: room_unavailable` | Wrong code, already used, or more than 300 s old |
 | `cannot reach rendezvous service` | `pyvault serve` isn't running, or the address is wrong |
 | `server URL must start with ws:// or wss://` | Use `wss://` instead of `https://` |
 | `cannot listen on ... address already in use` | Another `pyvault serve` is running: `pkill -f "pyvault serve"` |

@@ -102,7 +102,7 @@ manual run by the author also gave `PROBE OK path=direct`.
 Nothing is broken in the code that exists. Rough edges found while testing:
 
 - If a joiner is refused (wrong secret), the host is not told; it waits until the room expires
-  (up to 120 s) and then prints `rendezvous refused: expired`.
+  (up to 300 s) and then prints `rendezvous refused: expired`.
 - `pyvault serve` prints `cancelled` when stopped with Ctrl+C. Harmless, just looks like an error.
 - The README smoke test shows `123-456` as an example code, which is easy to copy literally.
   Use the code your own `probe host` prints.
@@ -260,7 +260,7 @@ MAX_BODY_SIZE = PROTECTED_HEADER_SIZE + CHUNK_SIZE + TAG_SIZE  # 65,561
 
   `ServerLimits` ([config.py:74-91](../src/pyvault/config.py#L74-L91)) is a frozen dataclass
   with defaults. Real use: `ServerLimits()`. Tests: `ServerLimits(room_lifetime_s=0.2)` so a test
-  of room expiry takes 0.2 s instead of 120 s. That's **dependency injection**: pass settings in
+  of room expiry takes 0.2 s instead of 300 s. That's **dependency injection**: pass settings in
   instead of hard-coding them.
 
   `resolve_server()` ([config.py:94-101](../src/pyvault/config.py#L94-L101)) decides the server
@@ -426,7 +426,7 @@ def new_room_code() -> str:
 
   `_sender` ([307-344](../src/pyvault/signaling_server.py#L307-L344)) creates the `Room`, sends
   back `registered` with the code, then waits for `room.paired` (an `asyncio.Event`) for at most
-  the room lifetime (120 s). If time runs out → `expired`.
+  the room lifetime (300 s). If time runs out → `expired`.
 
   `_receiver` ([346-382](../src/pyvault/signaling_server.py#L346-L382)), the critical lines:
 ```python

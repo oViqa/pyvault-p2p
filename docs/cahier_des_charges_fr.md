@@ -126,7 +126,7 @@ réseau, le rendez-vous, le relais et le tunnel ne sont **pas** dignes de confia
 | Attaquant actif (homme du milieu) | Engagement avant révélation, comparaison du SAS, compteurs exacts | La protection dépend d'une comparaison honnête. Aucune borne prouvée n'est annoncée pour notre adaptation. |
 | Rendez-vous malveillant | Aucune clé dans la signalisation ; réseaux directs autorisés explicitement | Déni de service. Il sait qui parle à qui, et quand. |
 | Relais ou tunnel malveillant | Chiffrement de bout en bout | Déni de service, analyse de trafic. |
-| Personne qui devine le code du salon | Code à usage unique, 120 s, limitation de débit, puis SAS | Elle peut prendre la place du récepteur, mais il lui faut encore l'accord de l'émetteur. |
+| Personne qui devine le code du salon | Code à usage unique, 300 s, limitation de débit, puis SAS | Elle peut prendre la place du récepteur, mais il lui faut encore l'accord de l'émetteur. |
 | Pair authentifié malveillant | Validation stricte du nom, des tailles et de l'ordre | Il peut envoyer un fichier dangereux mais bien formé. |
 | Hébergeur de la page web, ou tunnel qui la transmet | Aucune pour une page hébergée. Sur son propre ordinateur, on est soi-même l'hébergeur. | **Il peut modifier le code de la page et lire le fichier.** Comparer les codes ne le détecte pas. |
 

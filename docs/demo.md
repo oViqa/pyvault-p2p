@@ -117,7 +117,7 @@ Then swap: B sends and A receives. The service and the tunnel stay on A.
 | `server URL must start with ws:// or wss://` | the URL still starts with `https://` | replace `https://` with `wss://` |
 | `cannot reach rendezvous service` | wrong URL, tunnel stopped, campus blocks trycloudflare.com | recheck the URL; run the /healthz check; try another network |
 | `rendezvous refused: access_denied` | secrets differ | paste again; regenerate if unsure |
-| `rendezvous refused: room_unavailable` | typo, code already used, or more than 120 s passed | start a new `probe host` |
+| `rendezvous refused: room_unavailable` | typo, code already used, or more than 300 s passed | start a new `probe host` |
 | `rendezvous refused: rate_limited` | more than 10 rooms in a minute | wait 1 minute |
 | `relay did not pair both peers` | the other side never connected within 60 s | rerun both quickly |
 | `relay connection closed` after about 64 MiB | the public-demo cap | use a smaller file |

@@ -16,7 +16,7 @@ const POSE = {
 };
 const SERVICE = {
   room_unavailable: ["That room isn’t open", "The code may be wrong, already used or expired. Ask them for a new one."],
-  expired: ["The room expired", "Nobody joined within two minutes. Create a new room and share its code."],
+  expired: ["The room expired", "Nobody joined in time. Create a new room and share its code."],
   access_denied: ["The access secret is wrong", "Ask whoever runs this service for the secret, then try again."],
   rate_limited: ["Too many tries", "Wait one minute, then try again."],
   server_busy: ["The service is full", "Too many people are connected. Try again in a few minutes."],
