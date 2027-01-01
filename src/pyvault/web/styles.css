@@ -93,6 +93,7 @@ input:not([type=file]):focus { outline: none; border-color: var(--pink); }
 .safety-code { margin-top: 6px; font-size: clamp(56px, 8.2vw, 108px); line-height: 1; letter-spacing: .02em; word-spacing: .08em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #safety-input { width: 100%; max-width: none; padding: 0; border: 0; background: none; color: inherit; margin-top: 6px; font: 600 clamp(56px, 8.2vw, 108px)/1 Funnel, sans-serif; }
 #safety-input:focus { outline: none; }
+#safety-input::placeholder { color: #c9c3de; }
 label.safety-panel { display: block; cursor: text; }
 label.safety-panel:focus-within { outline: 4px solid var(--lavender); outline-offset: 3px; }
 .equal { display: grid; grid-template-columns: 1fr 1fr; }

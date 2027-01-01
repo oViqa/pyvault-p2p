@@ -15,3 +15,4 @@ received/
 benchmarks/fixtures/
 benchmarks/results/*.raw
 .env
+.vercel/
