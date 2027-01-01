@@ -11,6 +11,11 @@ addresses behind Cloudflare, a safety code that the sender must type, a warning 
 Last passing commands on CPython 3.12, Linux (WSL2): all `pytest` tests in parallel parts (487 on `v1`, 490 on `v2`),
 JavaScript tests, ruff, mypy, bandit, pip-audit, and a local `vercel build`. Python 3.11 and Windows not rerun.
 
+**Online since 1 Jan 2027** (Vercel, free plan): <https://p2p-vault-v1.vercel.app> from branch `v1` and
+<https://p2p-vault-v2.vercel.app> from branch `v2`. Both ask for the access secret (`PYVAULT_DEMO_SECRET` in `.env`).
+Deployed with the Vercel command line; a push to GitHub does **not** deploy by itself. Checked the same day from one
+computer: see [test_results.md](test_results.md).
+
 **Website** ([web_guide.md](web_guide.md), [ADR-005](decisions/ADR-005-web-client.md)): last passing commands on
 1 Jan 2027, Linux (WSL2): `pytest` 466 passed on 3.12 and 3.11 (in parallel parts), `node --test tests/web/*.test.mjs` 18 passed,
 ruff, mypy, bandit and pip-audit clean. Chrome only. Hiba reported that it works on this computer; the recorded transfers were
