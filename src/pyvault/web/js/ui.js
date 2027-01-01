@@ -113,9 +113,10 @@ function size(bytes) {
 const say = (text) => ($("live").textContent = text);
 
 function fail(error) {
+  stopAsking();
   const known = error instanceof VaultError;
   if (!known) console.error(error);
-  const [title, text] = (known && error.code === "service" && SERVICE[error.detail])
+  const [title, text] = (known && error.code === "service" && Object.hasOwn(SERVICE, error.detail) && SERVICE[error.detail])
     || (known && PROBLEMS[error.code]) || ["Something went wrong", "The exchange was stopped. Try again."];
   $("failed-title").textContent = title;
   $("failed-text").textContent = text;
@@ -141,6 +142,9 @@ const secret = () => {
 // Another try gives an attacker nothing: both codes were fixed before anybody typed.
 const TRIES = 3;
 
+// Ends the question: a late click must not answer it, or hide the message that it failed.
+let stopAsking = () => {};
+
 function askSafetyCode(code, sending) {
   const [yes, no, input] = [$("sas-yes"), $("sas-no"), $("safety-input")];
   $("safety-code").textContent = sending ? "" : code;
@@ -157,10 +161,19 @@ function askSafetyCode(code, sending) {
   lock(true);
   show("safety").then(() => countdown($("sas-time"), SAS_MS));
   // A click or key meant for the previous screen must not answer this question.
-  setTimeout(() => lock(false), 900);
+  const unlock = setTimeout(() => lock(false), 900);
+  stopAsking = () => {
+    clearTimeout(unlock);
+    lock(true);
+  };
   return new Promise((resolve) => {
     let left = TRIES;
+    const refuse = () => {
+      stopAsking();
+      resolve(false);
+    };
     const approve = () => {
+      stopAsking();
       show("waiting");
       resolve(true);
     };
@@ -172,7 +185,7 @@ function askSafetyCode(code, sending) {
         approve();
         return;
       } else if (--left === 0) {
-        resolve(false);
+        refuse();
         return;
       } else {
         $("safety-error").textContent = "That isn’t the code of this connection. Ask them to read it again. If it still differs, stop.";
@@ -180,7 +193,7 @@ function askSafetyCode(code, sending) {
       input.focus();
     };
     yes.onclick = sending ? check : approve;
-    no.onclick = () => resolve(false);
+    no.onclick = refuse;
     $("safety-form").onsubmit = (e) => {
       e.preventDefault();
       if (!yes.disabled) check();
@@ -243,6 +256,7 @@ function makeView(sending) {
 }
 
 async function exchange(sending, work) {
+  if (current) return; // a double click must not start a second session over the first
   const access = secret();
   strands.file(sending); // the receiver has nothing to show yet
   const mine = (current = new Exchange({

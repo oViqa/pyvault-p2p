@@ -495,3 +495,76 @@ async def test_less_motion_is_a_plain_page(browser: Browser) -> None:
     assert await a.js("getComputedStyle(document.getElementById('dash-wrap')).opacity") == "1"
     assert not await a.js(DASHBOARD_HIDDEN)
     assert await a.js("document.getAnimations().length") == 0
+
+
+FAILED = "!document.querySelector('[data-view=failed]').hidden"
+
+
+async def test_a_double_click_starts_one_session(browser: Browser, tmp_path: Path) -> None:
+    a, b = await browser.tab(), await browser.tab()
+    count = "{const W = WebSocket; window.opened = 0; window.WebSocket = class extends W {"
+    for tab in (a, b):
+        await tab.js(count + "constructor(u) { super(u); window.opened++; }}}")
+    await a.choose(make(tmp_path, 10)[0])
+    await a.wait("file")
+    await a.js("for (const _ of [1, 2]) document.getElementById('create-room').click()")
+    await a.wait("room")
+    await b.wait("home")
+    code = (await a.text("room-code")).replace("-", "")
+    await b.js(f"document.getElementById('room-input').value = '{code}'")
+    await b.js("for (const _ of [1, 2]) document.getElementById('join-form').requestSubmit()")
+    assert not await b.js("document.getElementById('leave').hidden")
+    await b.wait("safety")
+    for tab in (a, b):
+        assert await tab.js("opened") == 2  # one rendezvous and one relay connection
+
+
+async def test_a_late_click_cannot_hide_the_refusal(browser: Browser, tmp_path: Path) -> None:
+    a, b = await browser.tab(), await browser.tab()
+    await b.join(await a.host(make(tmp_path, 10)[0]))
+    await b.code()
+    await b.js(
+        "new MutationObserver(() => document.getElementById('sas-yes').click())"
+        ".observe(document.getElementById('failed-title'), {childList: true})"
+    )
+    await asyncio.sleep(1)  # the buttons are ready
+    await a.click("sas-no")
+    await until(b, FAILED)
+    await asyncio.sleep(0.4)
+    assert await b.js(FAILED)
+
+
+async def test_cancel_after_the_last_piece_tells_the_truth(
+    browser: Browser, tmp_path: Path
+) -> None:
+    a, b = await browser.tab(), await browser.tab()
+    await b.join(await a.host(make(tmp_path, 10)[0]))
+    code = await b.code()
+    # After its approval, this receiver says nothing more.
+    await b.js(
+        "{const send = WebSocket.prototype.send; let n = 0;"
+        "WebSocket.prototype.send = function (d) { if (n++ < 1) send.call(this, d); };"
+        "WebSocket.prototype.close = () => {};}"
+    )
+    await a.type_code(code)
+    await b.click("sas-yes")
+    await until(a, "document.getElementById('percent').textContent === '100%'")
+    await a.click("leave")
+    await until(a, FAILED)
+    assert await a.text("failed-title") == "Sent, but not confirmed"
+    assert "No file was saved" not in await a.text("failed-outcome")
+
+
+async def test_a_strange_error_code_is_still_an_error(browser: Browser) -> None:
+    a = await browser.tab()
+    await a.js("""window.WebSocket = class {
+        static OPEN = 1; readyState = 1; bufferedAmount = 0;
+        constructor() { setTimeout(() => {
+            this.onopen();
+            this.onmessage({ data: '{"v":1,"type":"error","code":"constructor"}' });
+        }); }
+        send() {} close() {}
+    }""")
+    await a.join("123456")
+    await until(a, FAILED)
+    assert await a.text("failed-title") == "The service refused"

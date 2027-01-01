@@ -8,6 +8,8 @@ Limits of this kind of hosting:
 * Rooms live in the memory of one instance. The host may start a second one, and then two people
   do not find each other: the room "isn't open". Nothing unsafe happens, they try again.
 * The host cuts a connection at the maximum duration of a function (``vercel.json``).
+* The host reads a whole message before it gives it to us, and answers pings itself: the limits on
+  message size before reading and on ping floods are its job.
 * The host chooses the JavaScript of the page (docs/threat_model.md).
 
 It refuses to start without an access secret, like ``--public-demo``.
@@ -18,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+from collections import Counter
 from collections.abc import Awaitable, Callable, MutableMapping
 from typing import Any, cast
 
@@ -37,7 +40,7 @@ from .config import (
 )
 from .exceptions import UsageError
 from .relay import RelayRegistry
-from .signaling_server import Rendezvous
+from .signaling_server import Rendezvous, rate_key
 from .web_files import SECURITY_HEADERS, check_origin, service_pages
 
 Scope = MutableMapping[str, Any]
@@ -56,13 +59,17 @@ class AsgiConnection:
         self._receive, self._send, self._max_size = receive, send, max_size
         self._inbox: asyncio.Queue[str | bytes | None] = asyncio.Queue(RELAY_MAX_QUEUE)
         self._closed = False
+        self._gone = asyncio.Event()
         self._reader = asyncio.ensure_future(self._read())
         self.ping_timeout: float | None = None
         self.transport = self
 
     async def _read(self) -> None:
         while True:
-            event = await self._receive()
+            try:
+                event = await self._receive()
+            except (OSError, RuntimeError):  # the host lost the visitor
+                break
             if event["type"] != "websocket.receive":
                 break
             data = event.get("bytes")
@@ -71,7 +78,11 @@ class AsgiConnection:
             if len(data) > self._max_size:
                 break
             await self._inbox.put(data)  # a full queue stops the reading: backpressure
+        self._gone.set()
         await self._inbox.put(None)
+
+    async def wait_closed(self) -> None:
+        await self._gone.wait()
 
     async def recv(self) -> str | bytes:
         data = None if self._closed else await self._inbox.get()
@@ -101,6 +112,7 @@ class AsgiConnection:
 
     def _end(self) -> None:
         self._closed = True
+        self._gone.set()
         self._reader.cancel()
         with contextlib.suppress(asyncio.QueueFull):  # full: then nobody waits in recv()
             self._inbox.put_nowait(None)
@@ -128,7 +140,11 @@ class Service:
         self.relay = RelayRegistry(limits)
         self.rendezvous = Rendezvous(limits, self.relay, secret)
         self.pages = service_pages(access_required=True)
-        self.active = 0
+        self._active: Counter[str] = Counter()  # open sockets of each visitor
+
+    @property
+    def active(self) -> int:
+        return self._active.total()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
@@ -161,23 +177,32 @@ class Service:
         path, has_origin = scope["path"], any(k.lower() == b"origin" for k, _ in scope["headers"])
         # The command line sends no Origin. A web page always does, so it must be listed.
         refused = has_origin and _header(scope, b"origin") not in self.origins
-        full = self.active >= self.limits.max_connections
+        # Without the header, everybody counts as one visitor: the safe side.
+        address = _header(scope, VISITOR_HEADER) or "?"
+        key = rate_key(address)
+        full = (
+            self.active >= self.limits.max_connections
+            or self._active[key] >= self.limits.max_connections_per_address
+        )
         if path not in (SIGNAL_PATH, RELAY_PATH) or refused or full:
             await send({"type": "websocket.close", "code": 1008})  # before accept: HTTP 403
             return
-        await send({"type": "websocket.accept"})
         signal = path == SIGNAL_PATH
-        conn = AsgiConnection(receive, send, MAX_SIGNAL_MESSAGE if signal else MAX_FRAME_SIZE)
-        self.active += 1
+        self._active[key] += 1  # before the first wait, so that the check above stays true
+        conn: AsgiConnection | None = None
         try:
+            await send({"type": "websocket.accept"})
+            conn = AsgiConnection(receive, send, MAX_SIGNAL_MESSAGE if signal else MAX_FRAME_SIZE)
             if signal:
-                address = _header(scope, VISITOR_HEADER) or "?"
                 await self.rendezvous.handle(cast(ServerConnection, conn), address)
             else:
                 await self.relay.handle(cast(ServerConnection, conn))
         finally:
-            self.active -= 1
-            await conn.close()
+            self._active[key] -= 1
+            if not self._active[key]:
+                del self._active[key]
+            if conn is not None:
+                await conn.close()
 
 
 def create_app() -> Service:

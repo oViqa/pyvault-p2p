@@ -5,6 +5,9 @@ import { VaultError } from "./errors.js";
 const sendBuffer = () => (globalThis.document?.hidden ? 8 : 1) * 1024 * 1024;
 const SEND_TIMEOUT_MS = 60_000;
 
+// A message takes memory even when it is empty, so a flood of empty ones must count too.
+const cost = (data) => (typeof data === "string" ? data.length : data.byteLength) + 128;
+
 export function withTimeout(promise, ms, makeError) {
   let timer;
   const late = new Promise((_, reject) => {
@@ -49,7 +52,7 @@ export class Channel {
 
   #accept(data) {
     if (this.#failure) return;
-    const size = typeof data === "string" ? data.length : data.byteLength;
+    const size = cost(data);
     // Browsers cannot slow down a WebSocket sender, so a flood must end the connection.
     if (this.#inboxBytes + size > this.inboxLimit) {
       this.#fail(new VaultError("protocol", "too much unread data"));
@@ -75,7 +78,7 @@ export class Channel {
     }
     if (!this.#inbox.length) throw this.#failure;
     const data = this.#inbox.shift();
-    this.#inboxBytes -= typeof data === "string" ? data.length : data.byteLength;
+    this.#inboxBytes -= cost(data);
     return data;
   }
 

@@ -6,7 +6,7 @@ import { Channel } from "../../src/pyvault/web/js/channel.js";
 import { VaultError } from "../../src/pyvault/web/js/errors.js";
 import { Role, Type } from "../../src/pyvault/web/js/frames.js";
 import { runHandshake } from "../../src/pyvault/web/js/session.js";
-import { MAX_FILE, receiveFile, sendFile } from "../../src/pyvault/web/js/transfer.js";
+import { INBOX_FOR_FILE, MAX_FILE, receiveFile, sendFile } from "../../src/pyvault/web/js/transfer.js";
 
 class Pipe {
   inbox = [];
@@ -206,10 +206,23 @@ test("unread data is bounded", async () => {
       this.readyState = 3;
     }
   };
-  const channel = await Channel.open("ws://x", { inboxLimit: 100 });
+  const channel = await Channel.open("ws://x", { inboxLimit: 300 });
   socket.onmessage({ data: new ArrayBuffer(60) });
   socket.onmessage({ data: new ArrayBuffer(60) });
   assert.equal((await channel.receive(50)).byteLength, 60);
   await assert.rejects(channel.receive(50), code("protocol"));
   assert.equal(socket.readyState, 3);
+  // Empty messages take memory too.
+  const flooded = await Channel.open("ws://x", { inboxLimit: 300 });
+  for (let i = 0; i < 1000; i++) socket.onmessage({ data: new ArrayBuffer(0) });
+  let unread = 0;
+  await assert.rejects(async () => {
+    for (;; unread++) await flooded.receive(50);
+  }, code("protocol"));
+  assert.equal(unread, 2);
+  // A whole file fits while nobody reads.
+  const roomy = await Channel.open("ws://x", { inboxLimit: INBOX_FOR_FILE });
+  const record = new ArrayBuffer(65_561);
+  for (let i = 0; i < 800; i++) socket.onmessage({ data: record });
+  for (let i = 0; i < 800; i++) assert.equal(await roomy.receive(50), record);
 });

@@ -475,7 +475,8 @@ class Doorstep:
 
     ``max_connections`` counts only after the handshake, so silent sockets could use up all the
     open files of the process. When the doorstep is full, the one that has waited longest is cut:
-    an honest client needs a few milliseconds here, so silent sockets cannot keep it out.
+    an honest client needs a few milliseconds here, so a slow trickle of silent sockets does not
+    keep it out. A flood of them still can (docs/threat_model.md).
     """
 
     def __init__(self, limit: int) -> None:

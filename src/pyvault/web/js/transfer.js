@@ -167,4 +167,4 @@ async function refuse(session, status) {
 }
 
 // Everything a session may have waiting: a whole file, its records' overhead, and some margin.
-export const INBOX_FOR_FILE = MAX_FILE + chunkCount(MAX_FILE) * 64 + IDLE_BYTES;
+export const INBOX_FOR_FILE = MAX_FILE + chunkCount(MAX_FILE) * 192 + IDLE_BYTES;

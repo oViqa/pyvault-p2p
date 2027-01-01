@@ -19,7 +19,7 @@ from pyvault.file_manager import SourceFile
 from pyvault.peer_transfer import receive_file, send_file
 from pyvault.signaling_server import dumps
 from pyvault.transport import host_session, join_session
-from pyvault.vercel_app import HOST_VARIABLES, Service, create_app
+from pyvault.vercel_app import HOST_VARIABLES, AsgiConnection, Service, create_app
 
 SECRET = "correct horse battery staple"  # noqa: S105
 SITE = "https://site.example"
@@ -155,3 +155,51 @@ def test_it_does_not_start_without_a_secret(monkeypatch) -> None:
     monkeypatch.setenv(DEMO_SECRET_ENV, SECRET)
     monkeypatch.setenv("VERCEL_PROJECT_PRODUCTION_URL", "p2p.example")
     assert create_app().origins == {"https://p2p.example"}
+
+
+async def until(condition) -> None:
+    async with asyncio.timeout(2):
+        while not condition():
+            await asyncio.sleep(0.01)
+
+
+async def test_one_visitor_cannot_take_every_connection(site) -> None:
+    service, url = site
+    service.limits = ServerLimits(max_connections=5, max_connections_per_address=2)
+
+    def visit(address: str, path: str = "/signal"):
+        return connect(url + path, additional_headers={"X-Real-IP": address})
+
+    first, second = await visit("203.0.113.1"), await visit("203.0.113.1", "/relay")
+    for path in ("/signal", "/relay"):
+        with pytest.raises(InvalidStatus):
+            await visit("203.0.113.1", path)
+    other = await visit("203.0.113.2")
+    await first.close()
+    await until(lambda: service.active == 2)
+    again = await visit("203.0.113.1")
+    for ws in (second, other, again):
+        await ws.close()
+    await until(lambda: service.active == 0)
+
+
+async def test_a_lonely_relay_leg_frees_its_slot(site) -> None:
+    service, url = site
+    tokens = service.relay.issue_pair()
+    async with connect(url + "/relay") as ws:
+        await ws.send(dumps("relay_auth", token=tokens[0]))
+        await until(lambda: service.relay.outstanding_tokens == 1)
+    await until(lambda: service.relay.active_sessions == service.relay.outstanding_tokens == 0)
+
+
+async def test_a_host_error_ends_the_connection() -> None:
+    async def receive():
+        raise RuntimeError("the host lost the visitor")
+
+    async def send(_):
+        pass
+
+    conn = AsgiConnection(receive, send, 100)
+    with pytest.raises(ConnectionClosed):
+        async with asyncio.timeout(1):
+            await conn.recv()

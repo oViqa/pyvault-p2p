@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 
 from websockets.asyncio.connection import Connection
 from websockets.asyncio.server import ServerConnection
-from websockets.exceptions import ConnectionClosed
+from websockets.exceptions import ConnectionClosed, ConnectionClosedError
 
 from .config import (
     CLOSE_TIMEOUT_S,
@@ -159,7 +159,7 @@ class RelayRegistry:
             remaining = self.limits.relay_token_lifetime_s - (self.clock() - sess.issued)
             try:
                 async with asyncio.timeout(max(remaining, 0.0)):
-                    await sess.both.wait()
+                    await self._both_or_gone(sess, conn)
             except TimeoutError:
                 await _send(conn, {"type": "error", "code": "peer_absent"})
                 return
@@ -190,9 +190,23 @@ class RelayRegistry:
                 self._end(sess)
             await close_ws(conn)
 
+    @staticmethod
+    async def _both_or_gone(sess: RelaySession, conn: ServerConnection) -> None:
+        """Wait for the other leg, but not after this one has left: that would block a slot."""
+        waits = [asyncio.ensure_future(w) for w in (sess.both.wait(), conn.wait_closed())]
+        try:
+            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for wait in waits:
+                wait.cancel()
+        if not sess.both.is_set():
+            raise ConnectionClosedError(None, None)
+
     def _end(self, sess: RelaySession) -> None:
         """Free the slot. Both legs come here; only the first one reports the session."""
         first = self._sessions.pop(sess.sid, None) is not None
+        for tok in [t for t, (s, _) in self._tokens.items() if s is sess]:
+            del self._tokens[tok]  # nobody can join a session that is over
         if first and self._on_end is not None and sess.both.is_set():
             seconds = self.clock() - sess.started
             self._on_end(SessionSummary(sess.outcome, sess.bytes_forwarded, seconds))
