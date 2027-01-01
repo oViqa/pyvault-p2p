@@ -22,7 +22,7 @@ Every finding was then checked and fixed. The tests fail or hang on the code bef
 
 | # | Severity | Problem | Fix | Test |
 |---|---|---|---|---|
-| F1 | Medium | On Vercel, one visitor could open all 256 connections and shut everybody else out. | At most 32 for each visitor, as in `pyvault serve` | `test_one_visitor_cannot_take_every_connection` |
+| F1 | Medium | On Vercel, one visitor could open all 256 connections and shut everybody else out. | At most 32 for each visitor, as in `pyvault serve`. Vercel may run several instances, and each one counts for itself: of 100 connections at once from one computer, the live site refused 11 | `test_one_visitor_cannot_take_every_connection` |
 | F2 | Low | A double click started two sessions over each other. One of them could no longer be cancelled. | The second is ignored | `test_a_double_click_starts_one_session` |
 | F3 | Low | Cancelling after the last piece said "No file was saved", although the other side could already have the file. | "Sent, but not confirmed" | `test_cancel_after_the_last_piece_tells_the_truth` |
 | F4 | Low | A click just after a refusal could replace the message with "Waiting for them". | The question ends with the session | `test_a_late_click_cannot_hide_the_refusal` |

@@ -593,3 +593,5 @@ async def test_the_film_tells_a_transfer_in_order(browser: Browser) -> None:
     await a.js("document.querySelector('#sealed [data-open=trust]').click()")
     await a.wait("trust")
     await until(a, SETTLED)
+    await asyncio.sleep(2)  # also after the flight, at a height where the browser rounds
+    assert await a.js(SETTLED)

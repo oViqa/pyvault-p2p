@@ -107,7 +107,8 @@ class Block {
 }
 
 const ARRIVE = track([[22.1, 0], [23, 1]]);
-const RISE = track([[22.1, 0], [23, .45], [24.2, .85], [25.4, 1]]);
+// It lies flat just before the end, because browsers round the last scroll position.
+const RISE = track([[22.1, 0], [23, .45], [24.2, .85], [25.3, 1]]);
 
 export class Reel {
   #scene = createScene($("#gl"));
