@@ -196,7 +196,7 @@ not rerun):
 | JavaScript tests, ruff check, ruff format, mypy, bandit | PASS |
 | Every screen at 1440 x 860 and 390 x 800, and with reduced motion at 1440 x 860 | looked at in screenshots, by Claude Code |
 | Frame rate of the film at 8 places, headless Chrome **without a graphics card**, smallest picture | 57 to 61 FPS at five places; 42 on the title, 19 and 15 in the room-code part |
-| Frame rate of the film on a real graphics card (AMD Radeon 780M, Chrome on Windows 11, 1896 x 981), scrolled from top to bottom in 12 s | median 8.3 ms per frame (about 120 FPS), 99 % under 25 ms, worst 133 ms, in 1 324 frames |
+| Frame rate of the film on a real graphics card (AMD Radeon 780M, Chrome on Windows 11, 1896 x 981), scrolled from top to bottom in 12 s | median 8.3 ms per frame (about 120 FPS), 99 % under 9 ms, worst 50 ms, in 1 431 frames (with the three new scenes) |
 
 Found and fixed on the way: statistics stopped at the second start, because the restricted database
 user may not change collection rules. The tests now use the same restricted user.
