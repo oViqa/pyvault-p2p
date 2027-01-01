@@ -62,6 +62,9 @@ header nav button:hover { opacity: 1; }
 .eyebrow { display: flex; align-items: center; gap: 12px; color: var(--soft); font-size: 16px; font-weight: 500; }
 .eyebrow i { width: 13px; height: 13px; border: 2px solid var(--pink); border-radius: 50%; }
 .eyebrow [data-line] { min-height: 1.45em; }
+/* Until the script runs, no scene is shown: otherwise they all appear at once, on top of each other. */
+html:not(.still) :is(.block, #dash-wrap) { visibility: hidden; }
+html:not(.still) #nav { opacity: 0; }
 #hero { top: 50%; margin-top: -205px; }
 #room, #key, #sealed { top: 50%; margin-top: 40px; }
 #whole { top: 50%; margin-top: -150px; }

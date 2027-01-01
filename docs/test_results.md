@@ -192,7 +192,7 @@ not rerun):
 
 | Check | Result |
 |---|---|
-| All Python tests, in parallel parts (slow, browser and MongoDB tests included) | PASS: 504 (36 browser + 26 + 442), after the two fixes below |
+| All Python tests, in parallel parts (slow, browser and MongoDB tests included) | PASS: 505 (37 browser + 26 + 442), after the fixes below |
 | The same suite run again by another Claude Code session | 499 of 500, before the fix of the exit code below |
 | JavaScript tests, ruff check, ruff format, mypy, bandit | PASS |
 | Every screen at 1440 x 860 and 390 x 800, and with reduced motion at 1440 x 860 | looked at in screenshots, by Claude Code |
@@ -234,6 +234,10 @@ Both sides of every transfer ran on one computer, so this is not a test between 
 
 The second fix first had a side effect, found by another Claude Code session: one wrong room code used 12 of the 20 joins allowed per
 minute. The limit on Vercel is now 120, and the test makes eight wrong tries in a row.
+
+**Flash while the page loads (v2), reported by Hiba and fixed the same day.** Until the script ran, all scenes and the dashboard were
+visible on top of each other. The style sheet now hides them from the first paint; `test_nothing_overlaps_before_the_script_runs`
+fails on the old code. Compared in pictures of a slowed page load, by Claude Code. `v1` does not have the problem.
 
 ## Not run
 

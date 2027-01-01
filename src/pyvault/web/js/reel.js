@@ -130,6 +130,7 @@ export class Reel {
   #flight = null;
   #drawn = "";
   #locked = false;
+  #arrived = false;
 
   constructor() {
     this.#layout();
@@ -221,7 +222,8 @@ export class Reel {
 
   #intro(t, now) {
     const { titles, text, element } = this.#hero;
-    if (t < 3) {
+    if (!this.#arrived) {
+      this.#arrived = t >= 3; // also after a pause, for example in a hidden tab
       if (!titles[0].playing && t < .1) for (const title of titles) title.play(now);
       text.style.opacity = clamp((t - .9) / .4);
       const buttons = element.querySelector(".actions");

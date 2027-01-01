@@ -497,6 +497,22 @@ async def test_less_motion_is_a_plain_page(browser: Browser) -> None:
     assert await a.js("document.getAnimations().length") == 0
 
 
+async def test_nothing_overlaps_before_the_script_runs(browser: Browser) -> None:
+    a = await browser.tab()
+    shown = (
+        "[...document.querySelectorAll('.block, #dash-wrap')]"
+        ".filter((e) => getComputedStyle(e).visibility === 'visible').map((e) => e.id).join()"
+    )
+    await until(a, shown + " === 'hero'")
+    await until(a, "getComputedStyle(document.getElementById('nav')).opacity === '1'")
+    await a.call("Network.enable")
+    await a.call("Network.setBlockedURLs", urls=["*/js/*"])  # as on a slow connection
+    await a.js("window.old = true")
+    await a.call("Page.reload", ignoreCache=True)
+    await until(a, "!window.old && document.readyState === 'complete'")
+    assert await a.js(shown) == ""
+
+
 FAILED = "!document.querySelector('[data-view=failed]').hidden"
 
 

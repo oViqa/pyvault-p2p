@@ -21,7 +21,7 @@ with a website in plain JavaScript.
 ![Home page of the website: Send a file. Only they can open it.](docs/images/home.webp)
 
 > **Academic prototype, not production software.** ENSA cybersecurity project, 2026-2027. It has had AI
-> security reviews, never a professional audit. 504 automated tests pass. See [what works today](#what-works-today).
+> security reviews, never a professional audit. 505 automated tests pass. See [what works today](#what-works-today).
 
 ## The website
 
