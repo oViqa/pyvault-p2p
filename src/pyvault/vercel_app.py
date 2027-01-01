@@ -22,6 +22,7 @@ import contextlib
 import os
 from collections import Counter
 from collections.abc import Awaitable, Callable, MutableMapping
+from dataclasses import replace
 from typing import Any, cast
 
 from websockets.asyncio.server import ServerConnection
@@ -49,6 +50,9 @@ Send = Callable[[MutableMapping[str, Any]], Awaitable[None]]
 
 # Vercel writes these itself and replaces what a visitor sends.
 VISITOR_HEADER = b"x-real-ip"
+# The host cuts every connection after 300 s. Rooms end before that, so that somebody who joins at
+# the last moment still has time to connect, and a room that nobody joins says that it expired.
+VERCEL_LIMITS = replace(PUBLIC_DEMO_LIMITS, room_lifetime_s=290.0)
 HOST_VARIABLES = ("VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_BRANCH_URL", "VERCEL_URL")
 
 
@@ -208,4 +212,4 @@ class Service:
 def create_app() -> Service:
     hosts = [f"https://{h}" for name in HOST_VARIABLES if (h := os.environ.get(name))]
     origins = {check_origin(o) for o in hosts}
-    return Service(os.environ.get(DEMO_SECRET_ENV, ""), origins, PUBLIC_DEMO_LIMITS)
+    return Service(os.environ.get(DEMO_SECRET_ENV, ""), origins, VERCEL_LIMITS)

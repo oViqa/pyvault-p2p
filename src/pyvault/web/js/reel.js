@@ -130,8 +130,6 @@ export class Reel {
   #flight = null;
   #drawn = "";
   #locked = false;
-  #pace = 16;
-  #frames = 0;
 
   constructor() {
     this.#layout();
@@ -251,11 +249,6 @@ export class Reel {
     this.#drawn = key;
     this.#scene.draw(tau, intro, now / 1000, shift);
     if (calm || gap > 1000) return; // a longer pause was a hidden tab
-    // A slow graphics card gets a smaller picture instead of a jerky one.
-    this.#pace += (Math.min(gap, 120) - this.#pace) * .1;
-    if (++this.#frames > 20 && this.#pace > 24 && this.#scene.quality > .28) {
-      this.#scene.quality *= .75;
-      this.#frames = 0;
-    }
+    this.#scene.pace(gap); // a slow graphics card gets a smaller picture instead of a jerky one
   }
 }

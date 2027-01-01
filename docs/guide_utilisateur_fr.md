@@ -45,7 +45,7 @@ uv run pyvault serve
 uv run pyvault send monfichier.pdf
 ```
 
-Il affiche un code de salon, par exemple `Room code: 739-412`. Ce code est valable 120 secondes et
+Il affiche un code de salon, par exemple `Room code: 739-412`. Ce code est valable 300 secondes et
 ne sert qu'une fois.
 
 **Terminal 3, le récepteur.** Remplacez `XXX-XXX` par le code affiché :
@@ -160,7 +160,7 @@ Pour lire le code : `echo $?` sous Linux, `$LASTEXITCODE` dans PowerShell. Sourc
 | `cannot reach rendezvous service` | Le service est arrêté, ou l'adresse est fausse | Lancer `uv run pyvault serve` |
 | `server URL must start with ws:// or wss://` | Adresse en `http://` ou `https://` | Remplacer `https://` par `wss://` |
 | `rendezvous refused: room_unavailable` | Code faux, déjà utilisé ou expiré | Relancer `send` et prendre le nouveau code |
-| `rendezvous refused: expired` | Personne n'a rejoint le salon en 120 s | Relancer `send` |
+| `rendezvous refused: expired` | Personne n'a rejoint le salon en 300 s | Relancer `send` |
 | `rendezvous refused: access_denied` | Secret d'accès faux ou absent | Ajouter `--access-prompt` et ressaisir le secret |
 | `rendezvous refused: rate_limited` | Trop d'essais en une minute | Attendre une minute |
 | `cannot listen on ... address already in use` | Le port est déjà pris | Arrêter l'autre service, ou `serve --port 8766` avec `--server ws://127.0.0.1:8766` des deux côtés |

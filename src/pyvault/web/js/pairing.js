@@ -5,7 +5,7 @@ import { VaultError } from "./errors.js";
 import { decodeFrame, encodeFrame, MAX_BODY_SIZE } from "./frames.js";
 
 const REPLY_MS = 10_000;
-const PAIRING_MS = 125_000;
+const PAIRING_MS = 305_000;
 const PATH_MS = 15_000;
 const RELAY_READY_MS = 65_000;
 

@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,12 @@ import uvicorn
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from pyvault.config import DEMO_SECRET_ENV, MAX_SIGNAL_MESSAGE, ServerLimits
+from pyvault.config import (
+    DEMO_SECRET_ENV,
+    MAX_SIGNAL_MESSAGE,
+    ROOM_UNPAIRED_LIFETIME_S,
+    ServerLimits,
+)
 from pyvault.exceptions import DeclinedError, PyVaultError, UsageError
 from pyvault.file_manager import SourceFile
 from pyvault.peer_transfer import receive_file, send_file
@@ -143,6 +149,16 @@ async def test_pages(site) -> None:
         assert (await get(path))[0] == 404
     assert (await get("/", "POST"))[0] == 405
     assert (await get("/", "HEAD"))[2] == b""
+
+
+def test_rooms_end_before_the_host_or_the_page_gives_up(monkeypatch) -> None:
+    root = Path(__file__).parents[1]
+    monkeypatch.setenv(DEMO_SECRET_ENV, "s" * 20)
+    cut = json.loads((root / "vercel.json").read_text())["functions"]["app.py"]["maxDuration"]
+    assert create_app().limits.room_lifetime_s <= cut - 10
+    script = (root / "src/pyvault/web/js/pairing.js").read_text()
+    wait = re.search(r"PAIRING_MS = ([\d_]+)", script)
+    assert wait and int(wait[1]) / 1000 >= ROOM_UNPAIRED_LIFETIME_S + 5
 
 
 def test_it_does_not_start_without_a_secret(monkeypatch) -> None:

@@ -142,7 +142,7 @@ export class Strands {
 
   #resize() {
     const { clientWidth: w, clientHeight: h } = this.#canvas;
-    const density = Math.min(devicePixelRatio || 1, 1.5);
+    const density = Math.min(devicePixelRatio || 1, 2);
     this.#canvas.width = Math.round(w * density);
     this.#canvas.height = Math.round(h * density);
     this.#ctx.setTransform(density, 0, 0, density, 0, 0);

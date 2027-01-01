@@ -47,8 +47,9 @@ Chrome has been tested. Files: one at a time, up to 50 MiB.
 Scrolling plays a film of light fibres forwards and backwards: the title, the room code, the key, the safety code, the encrypted pieces, the fingerprint,
 then the **dashboard**. The header buttons fly straight to a chapter or to the dashboard. `js/reel.js` turns the
 scroll position into a moment of the film; `js/scene.js` draws it with WebGL 2. The animation is adapted from
-a page supplied by Hiba, with our colours and text. It is decoration: without WebGL the page works the same. When frames
-are slow, or when there is no graphics card, the picture is drawn smaller.
+a page supplied by Hiba, with our colours and text. It is decoration: without WebGL the page works the same. It uses
+the real pixels of the screen (up to 2 for each CSS pixel). When most frames are late the picture is drawn smaller, and it
+gets sharp again when they are on time. Without a graphics card it starts small.
 
 The dashboard is the tool itself: a Send card with the file-name rules, a Receive card where the room code is
 typed, and the pages "File names" and "What to trust". The whole session stays inside it, and the page does not

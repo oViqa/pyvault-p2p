@@ -20,7 +20,7 @@ with a website in plain JavaScript.
 ![Home page of the website: Send a file. Only they can open it.](docs/images/home.webp)
 
 > **Academic prototype, not production software.** ENSA cybersecurity project, 2026-2027. It has had AI
-> security reviews, never a professional audit. 499 automated tests pass. See [what works today](#what-works-today).
+> security reviews, never a professional audit. 500 automated tests pass. See [what works today](#what-works-today).
 
 ## The website
 
@@ -30,7 +30,7 @@ Scrolling plays the steps of a transfer, drawn live with WebGL, and ends in the 
 
 | | |
 |---|---|
-| ![Dashboard](docs/images/dashboard.webp) **Dashboard.** Send on the left, receive on the right. | ![Room code](docs/images/room-code.webp) **Room code.** Six digits bring two browsers together, once, for two minutes. |
+| ![Dashboard](docs/images/dashboard.webp) **Dashboard.** Send on the left, receive on the right. | ![Room code](docs/images/room-code.webp) **Room code.** Six digits bring two browsers together, once, for up to five minutes. |
 | ![Safety code](docs/images/safety-code.webp) **Safety code.** One person reads it aloud, the other types it. A difference means that someone may be in between. | ![Refused](docs/images/refused.webp) **Refused.** After three wrong codes everything stops, and no file is saved. |
 | ![Transfer](docs/images/transfer.webp) **Transfer.** Every piece is encrypted in the tab before it leaves. | ![Verified](docs/images/verified.webp) **Verified.** "Save file" appears only when the SHA-256 fingerprint matches. |
 
@@ -207,7 +207,7 @@ safety code question counts as "no": 3).
 | You see | Cause |
 |---|---|
 | `No such command 'host'` | It's `pyvault probe host`, not `pyvault host` |
-| `rendezvous refused: room_unavailable` | Wrong code, already used, or more than 120 s old |
+| `rendezvous refused: room_unavailable` | Wrong code, already used, or more than 300 s old |
 | `cannot reach rendezvous service` | `pyvault serve` isn't running, or the address is wrong |
 | `server URL must start with ws:// or wss://` | Use `wss://` instead of `https://` |
 | `cannot listen on ... address already in use` | Another `pyvault serve` is running: `pkill -f "pyvault serve"` |

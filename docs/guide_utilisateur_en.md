@@ -46,7 +46,7 @@ uv run pyvault serve
 uv run pyvault send myfile.pdf
 ```
 
-It prints a room code, for example `Room code: 739-412`. This code is valid for 120 seconds and works
+It prints a room code, for example `Room code: 739-412`. This code is valid for 300 seconds and works
 only once.
 
 **Terminal 3, the receiver.** Replace `XXX-XXX` with the code shown:
@@ -161,7 +161,7 @@ To read the code: `echo $?` on Linux, `$LASTEXITCODE` in PowerShell. Source:
 | `cannot reach rendezvous service` | The service is stopped, or the address is wrong | Run `uv run pyvault serve` |
 | `server URL must start with ws:// or wss://` | Address in `http://` or `https://` | Replace `https://` with `wss://` |
 | `rendezvous refused: room_unavailable` | Wrong, already used or expired code | Run `send` again and use the new code |
-| `rendezvous refused: expired` | Nobody joined the room within 120 s | Run `send` again |
+| `rendezvous refused: expired` | Nobody joined the room within 300 s | Run `send` again |
 | `rendezvous refused: access_denied` | Wrong or missing access secret | Add `--access-prompt` and enter the secret again |
 | `rendezvous refused: rate_limited` | Too many attempts in one minute | Wait one minute |
 | `cannot listen on ... address already in use` | The port is already taken | Stop the other service, or use `serve --port 8766` with `--server ws://127.0.0.1:8766` on both sides |

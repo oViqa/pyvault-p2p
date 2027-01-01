@@ -180,7 +180,7 @@ Chrome côte à côte. Le site utilise le port 8765 : pour les parties A à E, a
 | Pas de réseau dans la salle | La démonstration reste sur `127.0.0.1` et n'utilise pas Internet. Si `uv` cherche le réseau, ajoutez `--offline` : `uv run --offline pyvault serve`. |
 | Le tunnel ou le second ordinateur ne marche pas | Passez à la démonstration locale. Montrez les résultats du 1er janvier ([test_results.md](test_results.md#two-network-test)). Ne présentez pas le test local comme un test à deux réseaux. |
 | `address already in use` | `uv run pyvault serve --port 8766`, puis `--server ws://127.0.0.1:8766` avec `send` et `receive` |
-| Le code de salon a expiré (120 s) | Relancez `send` |
+| Le code de salon a expiré (300 s) | Relancez `send` |
 | Rien ne démarre | Montrez [test_results.md](test_results.md) et le diagramme. Préparez aussi une capture vidéo de la démonstration : elle n'existe pas encore. |
 
 ## 5. Questions probables du jury

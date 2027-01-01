@@ -197,6 +197,7 @@ not rerun):
 | Every screen at 1440 x 860 and 390 x 800, and with reduced motion at 1440 x 860 | looked at in screenshots, by Claude Code |
 | Frame rate of the film at 8 places, headless Chrome **without a graphics card**, smallest picture | 57 to 61 FPS at five places; 42 on the title, 19 and 15 in the room-code part |
 | Frame rate of the film on a real graphics card (AMD Radeon 780M, Chrome on Windows 11, 1896 x 981), scrolled from top to bottom in 12 s | median 8.3 ms per frame (about 120 FPS), 99 % under 9 ms, worst 50 ms, in 1 431 frames (with the three new scenes) |
+| The same with the sharper picture (3792 pixels wide, 2 for each CSS pixel), same computer | median 8.3 ms per frame, 99 % under 9 ms, worst 59 ms, 2 of 1426 frames over 25 ms |
 
 Found and fixed on the way: statistics stopped at the second start, because the restricted database
 user may not change collection rules. The tests now use the same restricted user.

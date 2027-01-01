@@ -126,7 +126,7 @@ the rendezvous, the relay and the tunnel are **not** trusted.
 | Active attacker (man in the middle) | Commitment before reveal, SAS comparison, exact counters | The protection depends on an honest comparison. No proven bound is claimed for our adaptation. |
 | Malicious rendezvous | No key in the signaling; direct networks explicitly allowed | Denial of service. It knows who talks to whom, and when. |
 | Malicious relay or tunnel | End-to-end encryption | Denial of service, traffic analysis. |
-| Someone who guesses the room code | One-time code, 120 s, rate limiting, then the SAS | Can take the receiver's place, but still needs the sender's approval. |
+| Someone who guesses the room code | One-time code, 300 s, rate limiting, then the SAS | Can take the receiver's place, but still needs the sender's approval. |
 | Malicious authenticated peer | Strict validation of the name, sizes and order | Can send a dangerous but well-formed file. |
 | Host of the web page, or a tunnel that carries it | None for a hosted page. On your own computer, you are the host. | **It can change the page's code and read the file.** Comparing the codes does not detect it. |
 

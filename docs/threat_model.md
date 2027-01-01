@@ -31,7 +31,7 @@ Human channel (in person or by phone): the users compare the SAS. Assumed authen
 | Active network attacker (MITM) | as above | modify, drop, replay, reorder, inject, substitute keys | commit-then-reveal SAS; AEAD with exact counters; TH in AAD | `test_handshake`, `test_crypto`, `test_security` | two codes can match by coincidence, since there are 10^6 values; no bound is claimed for our adaptation |
 | Malicious rendezvous | room codes, caps, candidates, relay tokens, client IPs | pair the wrong peers, swap candidates, DoS | SAS does not trust the server; candidate allow-list, loopback only with a local server; direct-only mode refuses a relay path; server texts checked before display; no keys in signaling | `test_signaling`, `test_transport` | DoS, including a ping flood against a client; learns who talks to whom and when |
 | Malicious relay / tunnel (Cloudflare) | public keys, commitment, nonces, ciphertext sizes, timing, IPs | same as active MITM | same as MITM; outer TLS is not relied on for end-to-end security | `test_relay` + handshake tests | as MITM |
-| Unintended room joiner (guessed or stolen code) | its own session | join first | one-time code, 120 s, rate limits, SAS mismatch | `test_signaling` | gets the room if faster, but cannot pass SAS without the user's "y" |
+| Unintended room joiner (guessed or stolen code) | its own session | join first | one-time code, 300 s, rate limits, SAS mismatch | `test_signaling` | gets the room if faster, but cannot pass SAS without the user's "y" |
 | Malicious authenticated peer | everything it is sent | send oversized, lying or malformed metadata, a wrong digest or a hostile file name | strict metadata validation, size caps, disk preflight, safe basename, no auto-open | `test_transfer` (hostile names, metadata, sizes, order, digest) | can still send a harmful but well-formed file, and one large enough (up to 64 GiB) to nearly fill the disk: the size is shown and Ctrl+C deletes the partial file |
 | Local filesystem hazards | — | symlink redirection, name collisions, races | exclusive `.part` in the trusted dir, no-clobber publish | `test_file_manager` | a `.part` file stays after a power cut, SIGKILL, or closing the window on Windows; the output folder must not be shared with other users; on Windows, files get the folder's permissions and no "downloaded from the internet" mark; no secure erasure |
 
@@ -79,7 +79,7 @@ attacker. Visitors have no practical way to check the page. The page says this o
 **On Vercel** (`src/pyvault/vercel_app.py`): Vercel hosts the page and ends TLS, so it is in the third column
 above: it must be trusted not to change the page. It also sees visitors' addresses and, like any relay, sizes and times.
 An access secret is required. Rooms live in the memory of one instance; if Vercel starts a second one, two people may not
-find each other. A connection ends after at most 300 s.
+find each other. A connection ends after at most 300 s, so a room there lives 290 s.
 
 Lost in a browser, compared with the command line: private file permissions, flushing to disk, the
 guarantee of never overwriting (the browser decides), and the direct path.

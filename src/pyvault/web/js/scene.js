@@ -27,9 +27,34 @@ export function track(keys){
 
 export { clamp, lerp, seg, eo };
 
+// Decides how sharp the picture is, from the time between frames. It gets smaller only when most
+// frames of half a second are late, so one hitch (loading, another program) changes nothing. It gets
+// sharp again when
+// the frames are on time, unless that was already too much for this computer.
+export class Sharpness {
+  constructor(start=1,floor=.5){ this.value=start; this.floor=floor; this.top=start; this.n=0; this.late=0; this.good=0; this.raised=false; }
+  // Returns true when the value changed.
+  frame(gap){
+    this.n++; if(gap>24) this.late++;
+    if(this.n<30) return false;
+    const late=this.late; this.n=this.late=0;
+    if(late>15){
+      this.good=0;
+      if(this.value<=this.floor) return false;
+      this.value=Math.max(this.floor,this.value*.75);
+      if(this.raised) this.top=this.value; // it was fine here, and not above
+      return true;
+    }
+    this.good=late<3?this.good+1:0;
+    if(this.good<4||this.value>=this.top) return false;
+    this.good=0; this.raised=true; this.value=Math.min(this.top,this.value/.75);
+    return true;
+  }
+}
+
 export function createScene(cv){
 let still=false;
-const detail=()=>clamp(quality*1.15,.2,1);
+const detail=()=>clamp(sharp.value*1.15,.2,1);
 // Without a graphics card the processor draws everything: start small.
 function software(){
   const info=gl.getExtension('WEBGL_debug_renderer_info');
@@ -285,14 +310,17 @@ function initGL(){
   vaoQ=gl.createVertexArray(); gl.bindVertexArray(vaoQ); buf(new Float32Array([-1,-1,1,-1,-1,1,1,1]),0,2,0);
   gl.bindVertexArray(null);
 }
-let fS,fA,fB,fC,fD,quality=1;
+let fS,fA,fB,fC,fD,slow=false,sharp=new Sharpness();
+const MAX_PIXELS=3840*2160;
 function mkFbo(w,h){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
   gl.texImage2D(gl.TEXTURE_2D,0,hasFloat?gl.RGBA16F:gl.RGBA8,w,h,0,gl.RGBA,hasFloat?gl.HALF_FLOAT:gl.UNSIGNED_BYTE,null);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
   const f=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);return{f,t,w,h};}
 function resize(){
-  DPR=Math.min(devicePixelRatio||1,1.6)*quality;
+  // The real pixels of the screen, and at least 1.5 for each CSS pixel: thin lines stay smooth.
+  const own=devicePixelRatio||1, full=slow?Math.min(own,1.6):clamp(own,1.5,2);
+  DPR=Math.min(full,Math.sqrt(MAX_PIXELS/(innerWidth*innerHeight)))*sharp.value;
   W=Math.round(innerWidth*DPR); H=Math.round(innerHeight*DPR);
   cv.width=W; cv.height=H; HW=HH*innerWidth/innerHeight;
   if(!gl) return;
@@ -457,7 +485,7 @@ function render(st,time,story){
 let ready=false;
 function start(){
   ready=false; if(!gl) return;
-  try{ if(quality===1&&software()) quality=.4; initGL(); fS=fA=fB=fC=fD=null; resize(); ready=true; }catch{ /* no picture, same page */ }
+  try{ if(!slow&&software()){ slow=true; sharp=new Sharpness(.4,.22); } initGL(); fS=fA=fB=fC=fD=null; resize(); ready=true; }catch{ /* no picture, same page */ }
 }
 start();
 cv.addEventListener('webglcontextlost',e=>{e.preventDefault(); ready=false;});
@@ -465,8 +493,8 @@ cv.addEventListener('webglcontextrestored',()=>{hasFloat=gl.getExtension('EXT_co
 return {
   get ready(){return ready;},
   set still(on){still=on;},
-  get quality(){return quality;},
-  set quality(q){quality=q; if(ready) resize();},
+  // The time since the last frame, while the picture moves.
+  pace(gap){if(ready&&sharp.frame(gap)) resize();},
   resize(){if(ready) resize();},
   draw(tau,introT,time,shift){if(ready) render(scene(tau,introT),time,shift);},
 };
