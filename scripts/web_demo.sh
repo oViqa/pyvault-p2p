@@ -22,7 +22,7 @@ if [[ -z "${PYVAULT_DEMO_SECRET:-}" ]]; then
 fi
 
 LOG="$(mktemp)"
-cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:$PORT" > "$LOG" 2>&1 &
+env -u PYVAULT_MONGO_URI -u PYVAULT_DEMO_SECRET cloudflared tunnel --no-autoupdate --url "http://127.0.0.1:$PORT" > "$LOG" 2>&1 &
 TUNNEL=$!
 trap 'kill "$TUNNEL" 2>/dev/null || true; rm -f -- "$LOG"' EXIT
 ADDRESS=""

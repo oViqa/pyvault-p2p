@@ -6,13 +6,35 @@
 |---|---|---|---|
 | 22 Dec 2026 | Claude Code, the session that wrote the code | handshake, crypto, network (commit `65a5dd4`) | no |
 | 23 Dec 2026 | Two `security-auditor` agents with fresh context and read-only access | A: files, transfer, commands. B: handshake, crypto, network (commit `0962198`) | partly: they had not written the code, but they are the same kind of AI |
+| 1 Jan 2027 | One agent with the `security-auditor` instructions, fresh context, read-only | everything, mostly the code never reviewed before: website, statistics, hosting on Vercel, typed safety code (commit `e85dfff`) | partly, as above |
 
 **Result:** no critical or high finding in any review, and no break of the handshake, the keys or the
 records. The 23 Dec reviewers only read the code. Each finding was then checked, and fixed with a test
 that failed before the fix, unless the table says otherwise.
 
-**Not covered:** the website (`web/`, `web_files.py`), the statistics (`stats.py`) and the service changes of
-1 Jan 2027. They have tests and clean static checks, but no separate security review.
+**Not covered:** the drawing code of the website (`scene.js`, `reel.js`, `strands.js`) was being edited during the last
+review. It handles no data of the user.
+
+## Review of 1 January 2027
+
+No way around the safety code, no nonce reuse and no path for unencrypted data was found. The reviewer only read the code.
+Every finding was then checked and fixed. The tests fail or hang on the code before the fix.
+
+| # | Severity | Problem | Fix | Test |
+|---|---|---|---|---|
+| F1 | Medium | On Vercel, one visitor could open all 256 connections and shut everybody else out. | At most 32 for each visitor, as in `pyvault serve` | `test_one_visitor_cannot_take_every_connection` |
+| F2 | Low | A double click started two sessions over each other. One of them could no longer be cancelled. | The second is ignored | `test_a_double_click_starts_one_session` |
+| F3 | Low | Cancelling after the last piece said "No file was saved", although the other side could already have the file. | "Sent, but not confirmed" | `test_cancel_after_the_last_piece_tells_the_truth` |
+| F4 | Low | A click just after a refusal could replace the message with "Waiting for them". | The question ends with the session | `test_a_late_click_cannot_hide_the_refusal` |
+| F5 | Low | When one person left before the other reached the relay, one of the two relay places stayed taken for up to 60 s. | Freed at once | `test_a_lonely_leg_frees_its_slot`, `test_a_lonely_relay_leg_frees_its_slot` |
+| I1 | Info | Endless empty messages from a dishonest service could fill the memory of the tab. | Every message counts for at least 128 bytes | "unread data is bounded" |
+| I2 | Info | An error code such as `constructor` stopped the error page from appearing. | Only our own codes are looked up | `test_a_strange_error_code_is_still_an_error` |
+| I3 | Info | If the host reported a lost visitor as an error, the connection waited for a deadline. | Treated as closed | `test_a_host_error_ends_the_connection` |
+| I4 | Info | On Vercel, message size before reading and ping floods are in the hands of the host. | **Accepted**, documented in `vercel_app.py` | none |
+| I5 | Info | A comment promised too much: a flood of silent sockets can still keep visitors out. | Comment corrected, **accepted** | none |
+| I6 | Info | `web_demo.sh` passed the database password and the access secret to the tunnel program. | Removed from its environment | none |
+
+Remaining: after Ctrl+C at the very end, the command line says only "cancelled". The limits listed below still apply.
 
 ## Reviews of 23 December
 

@@ -53,7 +53,8 @@ export class Exchange {
     try {
       return await work();
     } catch (e) {
-      throw this.#cancelled ? new VaultError("cancelled") : e;
+      // After the last piece, they may already have the file: "cancelled" would be false.
+      throw this.#cancelled && e.code !== "unconfirmed" ? new VaultError("cancelled") : e;
     } finally {
       this.#session?.close(); // on every path: keys dropped, sockets closed
       for (const channel of this.#open) channel.close();

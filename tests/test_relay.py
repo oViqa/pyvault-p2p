@@ -296,3 +296,17 @@ async def test_revoke_leaves_a_pair_with_a_connected_leg_alone(live) -> None:
     await a.send_frame(body(3))
     assert await b.receive_frame(2) == body(3)
     await asyncio.gather(a.close(), b.close())
+
+
+async def test_a_lonely_leg_frees_its_slot(live) -> None:
+    s_tok, r_tok = live.relay.issue_pair()
+    async with connect(live.url + "/relay", compression=None) as ws:
+        await ws.send(json.dumps({"v": 1, "type": "relay_auth", "token": s_tok}))
+        async with asyncio.timeout(2):
+            while live.relay.outstanding_tokens == 2:
+                await asyncio.sleep(0.01)
+    async with asyncio.timeout(2):
+        while live.relay.active_sessions:
+            await asyncio.sleep(0.01)
+    with pytest.raises(ConnectivityError):  # nobody can join a session that is over
+        await RelayTransport.open(live.url, r_tok)
