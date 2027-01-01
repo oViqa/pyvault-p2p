@@ -59,12 +59,8 @@ let hasFloat=gl&&gl.getExtension('EXT_color_buffer_float');
 const STRAND=`
 uniform mat4 uVP, uM; uniform int uMode; uniform vec4 uP0,uP1,uP2; uniform float uRev, uTime;
 #define PI 3.14159265
-const vec3 KQ[16]=vec3[16](vec3(-3.802,-1.325,0.000),vec3(-1.807,-0.553,0.212),vec3(-1.193,-0.287,0.113),vec3(-0.836,-0.349,-0.151),vec3(-0.457,-0.690,-0.194),vec3(-0.100,-0.182,0.047),vec3(0.425,0.433,0.220),vec3(0.879,0.944,0.070),vec3(1.303,0.811,-0.182),vec3(1.404,0.223,-0.168),vec3(1.129,-0.416,0.092),vec3(0.542,-0.785,0.217),vec3(-0.033,-0.823,0.024),vec3(0.255,-0.618,-0.204),vec3(1.272,-0.402,-0.133),vec3(4.098,0.167,0.133));
-vec3 squig(float u){
-  float t=clamp(u,0.,1.)*15.; int i=int(min(floor(t),14.)); float f=t-float(i);
-  vec3 p0=KQ[max(i-1,0)], p1=KQ[i], p2=KQ[i+1], p3=KQ[min(i+2,15)];
-  return 0.5*((2.*p1)+(-p0+p2)*f+(2.*p0-5.*p1+4.*p2-p3)*f*f+(-p0+3.*p1-3.*p2+p3)*f*f*f);
-}
+// One piece of the file on its way along the cable: 1 inside a piece, 0 between two.
+float piece(float u){ float x=fract(u*uP2.y-uTime*0.10); return smoothstep(0.,0.2,x)*(1.-smoothstep(0.42,0.62,x)); }
 vec3 SP(float u, vec4 s1, vec4 s2){
   float phi=s2.z*2.*PI;
   if(uMode==0){
@@ -95,21 +91,19 @@ vec3 SP(float u, vec4 s1, vec4 s2){
     vec3 q=vec3(p.x, p.y*cos(az), p.y*sin(az)*zs);
     q.z+=step(0.965,s1.y)*1.7*smoothstep(0.,0.3,S);   // a few strands pass close to the lens (soft, out of focus)
     return q;
-  } else if(uMode==1){     // HYPER: straight strands between two rings (beam → twisted bundle → hourglass)
+  } else if(uMode==1){     // HYPER: straight strands between two rings (thin beam or hourglass)
     float X=uP0.x, R=uP0.y*(1.+uP0.w*(s2.x-0.5)), D=uP0.z;
-    float ph=mix((floor(s2.z*72.)+0.5)/72.*2.*PI, phi, uP2.x);
-    vec3 A=vec3(-X, R*cos(ph), R*sin(ph));
-    vec3 B=vec3( X, R*cos(ph+D), R*sin(ph+D));
-    vec3 p=mix(A,B,u);
-    // HORN: line from the anchor (u=1 end), through a node, then a brush that opens softly
-    float w=1.-u, st=uP2.y;
-    float t=clamp((w-st)/(1.-st),0.,1.);
-    float rr=uP2.z*pow(t,1.15)*sqrt(s1.x)*(0.7+0.5*s2.x);
-    float ah=phi+0.5*t;
-    vec3 h=vec3(mix(X,-X,w), rr*cos(ah)+uP2.w*t*t*(s2.x-0.3), rr*sin(ah)*0.45);
-    p=mix(p,h,uP2.x);
-    vec3 q=squig(u)*vec3(-1.,-1.,1.)*uP1.w + vec3(0., uP1.y*cos(phi), uP1.y*sin(phi));
-    return mix(p,q,uP1.x);
+    float ph=(floor(s2.z*72.)+0.5)/72.*2.*PI;
+    return mix(vec3(-X, R*cos(ph), R*sin(ph)), vec3(X, R*cos(ph+D), R*sin(ph+D)), u);
+  } else if(uMode==3){     // CABLE: a bundle along a line that can wave, wind around a second one, or bend into a ring
+    float L=uP0.x, A=max(uP0.y,0.001), th=A*(u-0.5), h=sin(th*0.5);
+    float wv=u*uP1.w*2.*PI+uTime*0.25;
+    vec3 c=vec3(L*sin(th)/A, 2.*L*h*h/A+uP1.z*sin(wv), uP1.z*0.8*cos(wv*0.8));
+    vec3 n=vec3(-sin(th),cos(th),0.);
+    float a=uP1.x*2.*PI*(u-0.5)+uP1.y;
+    float b=phi+uP2.w*2.*PI*u;
+    float r=uP0.z*(0.35+0.65*sqrt(s2.x))*(1.+0.9*uP2.x*piece(u));
+    return c+n*(uP0.w*cos(a)+r*cos(b))+vec3(0.,0.,1.)*(uP0.w*sin(a)+r*sin(b));
   } else {                 // IRIS: radial fibres on a shallow cone, facing the camera
     float r0=uP0.x, r1=uP0.y*(0.86+0.24*s2.x);
     float r=mix(r0,r1,u);
@@ -153,7 +147,7 @@ void main(){
   } else {
     float along = uRevFrom>0.5 ? 1.-u : u;
     vis*=1.-smoothstep(uRev-0.04,uRev,along);
-    if(uMode==1){ float w=1.-u; vis*=mix(1.,mix(0.02,1.,smoothstep(uP2.y,uP2.y+0.05,w)),uP2.x); }
+    if(uMode==3) vis*=mix(1.,0.3+1.5*piece(u),uP2.x);
   }
   vis*=clamp(base/wpx,0.,1.)*(0.3+0.9*aS1.z*aS1.z);
   float xs=s0.x/uRes.x+0.5;
@@ -166,10 +160,8 @@ void main(){
   vec3 col;
   if(uMode==0){ float m=abs(aS1.x)*0.9+u*0.45; col=mix(uHi,uMid,smoothstep(0.05,0.55,m)); col=mix(col,uDeep,smoothstep(0.55,1.25,m)); }
   else if(uMode==1){ float m=abs(u-0.5)*2.; col=mix(uHi,uMid,smoothstep(0.,0.6,m)); col=mix(col, mix(uDeep,uMid*1.1,aS2.w/6.283), smoothstep(0.55,1.,m));
-    col=mix(col, mix(uDeep*1.3,uHi,step(0.7,fract(aS1.w*7.7))), 0.35*fract(aS1.w*3.3)*(1.-uP1.x));
-    float ph=aS2.z*6.2832; float rim=pow(abs(cos(ph)),2.);
-    vec3 tc=mix(mix(uHi,uMid,0.5+0.25*sin(u*5.)), mix(uMid,uDeep*1.3,0.5+0.5*sin(u*7.+1.)), rim);
-    col=mix(col,tc,uP1.x); vis*=mix(1.,mix(1.5,0.12,rim),uP1.x); }
+    col=mix(col, mix(uDeep*1.3,uHi,step(0.7,fract(aS1.w*7.7))), 0.35*fract(aS1.w*3.3)); }
+  else if(uMode==3){ col=mix(mix(uMid,uDeep,aS2.x*0.8),mix(uHi,uMid,aS2.x*0.7),uP2.z); col=mix(col,uHi,0.45*uP2.x*piece(u)); }
   else { col=mix(uHi,uMid,smoothstep(0.,0.45,u)); col=mix(col,uDeep,smoothstep(0.4,1.,u)); vis*=mix(1.1,0.7,u)*smoothstep(0.,0.08,u); }
   col+=uHi*edge*0.35;
   vCol=col; vA=vis; vX=aB.y; vCore=clamp(base/3.,0.,1.);
@@ -261,11 +253,11 @@ const SEG=96;
 const rndF=seed=>{let a=seed;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}};
 function buf(data,loc,size,div){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);if(loc<0)return;gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,size,gl.FLOAT,false,0,0);if(div)gl.vertexAttribDivisor(loc,div);}
 /* a strand set: seeds + strand VAO + bead VAO */
-function makeSet(n,seed,kfn,nb){
+function makeSet(n,seed,kfn,nb,segs=SEG){
   const rnd=rndF(seed), randn=()=>{let u=0,v=0;while(!u)u=rnd();while(!v)v=rnd();return Math.sqrt(-2*Math.log(u))*Math.cos(6.2831853*v);};
   const s1=new Float32Array(n*4), s2=new Float32Array(n*4);
   for(let i=0;i<n;i++){ s1.set([kfn(rnd,randn), rnd(), rnd(), rnd()],i*4); s2.set([rnd(), 0.8+rnd()*0.45, rnd(), rnd()*6.2832],i*4); }
-  const base=new Float32Array((SEG+1)*4); for(let i=0;i<=SEG;i++) base.set([i/SEG,-1,i/SEG,1],i*4);
+  const base=new Float32Array((segs+1)*4); for(let i=0;i<=segs;i++) base.set([i/segs,-1,i/segs,1],i*4);
   const vao=gl.createVertexArray(); gl.bindVertexArray(vao);
   buf(base,gl.getAttribLocation(pS,'aB'),2,0); buf(s1,gl.getAttribLocation(pS,'aS1'),4,1); buf(s2,gl.getAttribLocation(pS,'aS2'),4,1);
   let vaoB=null;
@@ -276,9 +268,9 @@ function makeSet(n,seed,kfn,nb){
     buf(b1,gl.getAttribLocation(pB,'aS1'),4,1); buf(b2,gl.getAttribLocation(pB,'aS2'),4,1); buf(bd,gl.getAttribLocation(pB,'aBd'),2,1);
   }
   gl.bindVertexArray(null);
-  return {n,vao,vaoB,nb};
+  return {n,vao,vaoB,nb,segs};
 }
-let FAN_A,FAN_B,HYP,IRIS,gTime=0;
+let FAN_A,FAN_B,HYP,CAB,IRIS,gTime=0;
 function initGL(){
   pS=prog(VS_STRAND,FS_STRAND); pB=prog(VS_BEAD,FS_BEAD); pK=prog(VS_BOKEH,FS_BOKEH); pBl=prog(VS_Q,FS_BLUR); pC=prog(VS_Q,FS_COMP);
   const fanK=(r,rn)=>clamp(r()<0.7?Math.round(rn()*2.4)/2.4*0.42+rn()*0.04:rn()*0.4,-1.25,1.25);
@@ -286,6 +278,7 @@ function initGL(){
   FAN_A=makeSet(300,11,heroK,700);
   FAN_B=makeSet(460,23,(r,rn)=>{const sg=r()<0.5?-1:1;return sg*(0.03+0.72*Math.pow(r(),0.85));},260);
   HYP=makeSet(250,37,(r)=>r(),0);
+  CAB=makeSet(90,41,(r)=>r(),0,240);
   IRIS=makeSet(720,51,(r,rn)=>rn()*0.5,0);
   const NK=30, kp=new Float32Array(NK*4), rnd=rndF(77); for(let i=0;i<NK;i++)kp.set([rnd(),rnd(),rnd(),rnd()],i*4);
   vaoK=gl.createVertexArray(); gl.bindVertexArray(vaoK); buf(kp,gl.getAttribLocation(pK,'aP'),4,1); vaoK.n=NK;
@@ -320,7 +313,7 @@ const TR={
   aDolly:track([[3.2,0],[3.6,0.5],[4.0,2.4],[4.4,3.2],[5.4,3.5]]),
   aYaw:  track([[3.2,0],[4.6,0.18],[8.6,0.3]]),
   aShift:track([[9.2,0],[9.6,0.03],[10.2,0.08],[11.5,0.35]]),
-  aAlpha:track([[10.2,1],[11.6,0]]),
+  aAlpha:track([[8.8,1],[10.2,0]]),
   w2X:   track([[8.5,0.38],[9.1,0.49],[9.25,0.52],[9.8,0.58],[10.5,0.62],[11.5,0.7]]),
   aOx:   track([[7.0,0],[9.2,0]]),
   // node fan: one line grows out of the curtain edge, passes a node, splits into a brush that lengthens and droops,
@@ -332,32 +325,33 @@ const TR={
   bLen:  track([[4.6,1.3],[7.0,1.3],[7.8,1.12],[8.2,1.15],[9.2,1.3]]),
   bSpr:  track([[4.6,1.0],[7.0,1.1],[7.8,1.8],[8.2,2.2],[9.2,2.2]]),
   bDroop:track([[4.6,2.2],[7.0,2.0],[7.6,0.9],[8.2,0.2],[9.2,0.1]]),
-  bAlpha:track([[9.2,1],[10.5,0.6],[11.6,0]]),
-  // beam: line + node + brush that grows long and widens, rotates, twists into the hourglass, collapses, loops
-  cRev:  track([[9.0,0],[9.3,0.2],[9.6,0.45],[10.0,0.8],[10.4,1]]),
-  cHorn: track([[13.0,1],[13.7,0]]),
-  cRb:   track([[9.0,0.04],[9.6,0.16],[10.0,0.38],[11.0,0.4],[11.6,0.25],[12.0,0.1],[13.1,0.09]]),
-  cAx:   track([[9.0,0.52],[9.8,0.58],[10.5,0.62],[11.0,0.66],[12.0,0.5]]),
-  cAy:   track([[9.0,0.5],[11.0,0.5],[12.0,0.5],[15.7,0.47],[16.0,0.5]]),
-  cOff:  track([[9.0,1],[11.0,1],[12.0,0]]),
-  cRoll: track([[9.0,0],[10.0,-0.04],[11.5,-0.17],[12.0,-0.35],[12.4,-0.52],[12.8,-0.7],[13.1,-1.15],[13.4,-1.8],[13.7,-2.62],[14.0,-3.1],[14.5,-3.1416],[15.7,-3.1416],[16.0,-3.33]]),
-  cYaw:  track([[9.0,0.2],[11.0,0.5],[12.0,0.3],[13.4,0.45],[14.0,0.12],[15.7,0.1],[16.0,0.2]]),
-  cR:    track([[9.0,0.3],[13.0,0.3],[13.4,0.62],[13.7,1.0],[14.0,1.2],[14.5,1.35],[15.7,1.35],[16.0,0.03]]),
-  cD:    track([[9.0,0.3],[13.0,0.6],[13.7,2.4],[14.0,2.75],[16.0,2.75]]),
-  cW:    track([[9.0,0.9],[11.0,1.2],[12.0,1.0],[13.1,1.0],[13.7,2.4],[14.0,3.6],[15.7,3.6],[16.0,2.0],[16.4,3.4]]),
-  cSq:   track([[16.0,0],[16.4,1]]),
-  cSqS:  track([[16.0,0.7],[16.4,0.82],[16.8,0.98],[17.2,1.08],[17.6,1.22],[18.0,1.5],[18.4,1.9]]),
-  cSqZ:  track([[16.4,0],[16.8,0.6],[17.2,0.9],[17.6,1.4],[18.0,3.0],[18.4,4.4]]),
-  cSqX:  track([[17.4,0],[18.0,0.6],[18.4,0.7]]),
-  cSqY:  track([[17.3,0],[17.6,0.04],[18.0,-0.12],[18.4,0.2]]),
-  cSqRx: track([[16.0,0],[16.8,0.25],[17.6,0.38],[18.0,0.75],[18.4,0.9]]),
-  cAlpha:track([[8.95,0],[9.0,1],[18.2,1],[18.6,0]]),
-  // ring → iris
-  dAlpha:track([[18.55,0],[18.8,1]]),
-  dR0:   track([[18.6,0.03],[18.8,0.04],[19.2,0.09],[19.6,0.16],[20.2,0.32]]),
-  dR1:   track([[18.6,0.05],[18.8,0.09],[19.2,0.19],[19.6,0.45],[20.2,0.95]]),
-  dY:    track([[18.6,0.5],[19.2,0.5],[19.6,0.47],[20.2,0.4]]),
-  dTilt: track([[18.6,0.8],[19.6,0.75],[20.2,0.5]])
+  bAlpha:track([[8.8,1],[9.6,0.5],[10.4,0]]),
+  // two cables arrive from two sides and wind into one
+  kRev:  track([[9.3,0],[10.6,1]]),
+  kSep:  track([[9.3,0.5],[10.5,0.42],[12.2,0.05],[12.7,0.02]]),
+  kTurn: track([[9.3,0.9],[10.5,1.3],[12.2,3.2],[12.9,3.5]]),
+  kY:    track([[9.3,0.34],[12.2,0.34],[13.4,0.44]]),
+  kAlpha:track([[9.2,0],[9.5,1],[12.5,1],[12.95,0]]),
+  // the rope opens into an hourglass and closes again
+  cR:    track([[12.4,0.05],[13.0,0.14],[13.5,0.7],[14.0,1.2],[14.5,1.35],[15.5,1.35],[16.1,0.5],[16.5,0.07]]),
+  cD:    track([[12.4,0.5],[13.5,2.2],[14.2,2.75],[16.5,2.75]]),
+  cRoll: track([[12.4,0],[13.2,-0.22],[14.2,0],[15.5,0],[16.5,0.1]]),
+  cYaw:  track([[12.4,0],[13.3,0.35],[14.2,0.1],[15.5,0.1],[16.2,0]]),
+  cW:    track([[12.4,1.5],[14.0,3.4],[15.5,3.4],[16.5,1.6]]),
+  cAlpha:track([[12.4,0],[12.9,1],[16.2,1],[16.6,0]]),
+  // the cable that carries the pieces, then bends until its two ends meet
+  sAlpha:track([[16.1,0],[16.5,1],[21.7,1],[22.5,0]]),
+  sTube: track([[16.1,0.05],[17.0,0.13],[18.4,0.13],[19.8,0.075]]),
+  sPiece:track([[16.5,0],[17.1,1],[18.6,1],[19.6,0]]),
+  sWave: track([[16.3,0],[17.1,0.13],[18.4,0.13],[19.4,0]]),
+  sBend: track([[18.2,0],[19.0,0.38],[19.85,1]]),
+  sX:    track([[18.2,0.5],[19.85,0.7],[21.4,0.7],[23.0,0.5]]),
+  sY:    track([[15.5,0.44],[16.5,0.33],[18.2,0.33],[19.85,0.49],[21.4,0.49],[23.0,0.4]]),
+  sRad:  track([[19.85,0.92],[21.4,0.92],[23.0,0.34]]),
+  sTilt: track([[21.4,0],[23.0,0.5]]),
+  // the ring opens
+  dAlpha:track([[21.4,0],[22.2,1]]),
+  dLen:  track([[21.4,0.01],[22.2,0.3],[23.0,0.65]])
 };
 // fan origin on screen; the reel is mirrored, so the fan's +x points left
 function fanM(ox,oy,ang,yaw,z){
@@ -390,26 +384,31 @@ function scene(tau,introT){
       cut:tau>8.45?[TR.w2X(tau),1,1-seg(tau,8.5,9.05),seg(tau,8.55,9.0)*(1-seg(tau,10.4,11.2))]:[-1,1,1,0],width:lerp(2.8,1.9,seg(tau,7.0,8.2)),beads:tau>8.45?0.9:0.6,focus:CAMZ+2.8*(1-seg(tau,7.0,8.0))});
     glow=[(nx+0.06)*W, ny*H, 0.5*seg(TR.bTip(tau),0.85,1)*TR.bAlpha(tau), 0.012];
   }
-  // ---- beam / hourglass / tube
-  if(tau>=9.0&&tau<18.6){
-    const X=2*HW*(tau>13.4?lerp(0.62,0.56,seg(tau,13.4,14.0)):0.62)*(P?1.3:1);
-    const roll=TR.cRoll(tau), off=TR.cOff(tau)*X;
-    const axs=TR.cAx(tau), ays=P&&tau>12?0.44:TR.cAy(tau);
-    const ax=wx(axs), ay=wy(ays);
-    const sq=TR.cSq(tau), horn=TR.cHorn(tau), stem=0.12;
-    let Mx=M.chain(M.tr(ax,ay,0),M.rz(roll),M.tr(-off,0,0),M.ry(TR.cYaw(tau)));
-    if(sq>0){ const s=TR.cSqS(tau)*(P?0.75:1); Mx=M.chain(M.tr(lerp(ax,0,sq)+TR.cSqX(tau),lerp(ay,0,sq)+TR.cSqY(tau),TR.cSqZ(tau)),M.rz(lerp(roll,-0.25-Math.PI,sq)),M.rx(TR.cSqRx(tau)),M.sc(lerp(1,s,sq))); }
-    const Reff=lerp(TR.cR(tau),TR.cRb(tau),horn);
-    out.push({set:HYP,mode:1,M:Mx,p0:[X*(sq>0?lerp(1,1/Math.max(TR.cSqS(tau),1),sq):1),TR.cR(tau)*(P?0.75:1),TR.cD(tau),0.3*horn],p1:[sq,lerp(0.045,0.05,sq),0,1],
-      p2:[horn,stem,TR.cRb(tau)*(P?0.75:1),0.06],
-      rev:TR.cRev(tau),revFrom:1,fill:1,alpha:TR.cAlpha(tau)*(Reff<0.5?lerp(0.25,0.85,clamp(Reff/0.45)):lerp(0.85,0.45,clamp((Reff-0.5)/0.8)))*lerp(lerp(0.42,1,horn),0.3,sq),cut:[-1,1,1,0],width:TR.cW(tau)*lerp(lerp(3.8,0.8,horn),1.9,sq),beads:0,focus:CAMZ+9*seg(tau,12.7,13.2)*(1-seg(tau,13.5,13.9))});
-    if(tau<12){ const nxs=axs-stem*2*X/(2*HW); glow2=[nxs*W, ays*H, 0.5*seg(TR.cRev(tau),0.08,0.16)*(1-seg(tau,10.6,11.6)), 0.012]; }
+  const cable=(set,o)=>out.push({set,mode:3,M:o.M,p0:[o.len,o.bend||0,o.tube,o.sep||0],p1:[o.turn||0,o.phase||0,o.wave||0,1.3],
+    p2:[o.piece||0,7,o.tint,o.twist],rev:o.rev??1.05,revFrom:o.from||0,fill:1,alpha:o.alpha,cut:[-1,1,1,0],width:1.7,beads:0});
+  // ---- two halves, one key
+  if(tau>9.2&&tau<12.95){
+    const y=wy(P?0.3:TR.kY(tau)), sep=TR.kSep(tau)*(P?0.8:1);
+    for(const side of [0,1]) cable(CAB,{M:M.tr(0,y,0),len:2.5*HW,tube:0.05,sep,turn:TR.kTurn(tau)*(P?0.6:1),phase:side*Math.PI+0.4,
+      tint:side,twist:1.5,rev:TR.kRev(tau)*1.05,from:side,alpha:TR.kAlpha(tau)*0.5});
   }
-  // ---- iris
-  if(tau>=18.5){
-    const r1=TR.dR1(tau)*(P?0.62:1);
-    out.push({set:IRIS,mode:2,M:M.chain(M.tr(0,wy(P?lerp(0.5,0.24,seg(tau,19.2,20.2)):TR.dY(tau)),0),M.rx(TR.dTilt(tau))),
-      p0:[TR.dR0(tau)*(P?0.62:1),r1,0.25,0.4],p1:[0,0,0,0],rev:1,fill:lerp(0.45,1,seg(tau,19.2,20.2)),alpha:TR.dAlpha(tau),cut:[-1,1,1,0],width:1.6,beads:0});
+  // ---- hourglass
+  if(tau>12.4&&tau<16.6){
+    const R=TR.cR(tau)*(P?0.75:1);
+    out.push({set:HYP,mode:1,M:M.chain(M.tr(0,wy(P?0.36:tau<15.5?TR.kY(tau):TR.sY(tau)),0),M.rz(TR.cRoll(tau)),M.ry(TR.cYaw(tau))),
+      p0:[2*HW*0.62*(P?1.3:1),R,TR.cD(tau),0.15],p1:[0,0,0,0],p2:[0,0,0,0],rev:1.05,fill:1,
+      alpha:TR.cAlpha(tau)*lerp(0.3,0.5,clamp(R/1.2)),cut:[-1,1,1,0],width:TR.cW(tau),beads:0});
+  }
+  // ---- the cable, then the ring; the ring opens into the iris behind the dashboard
+  if(tau>16.1){
+    const bend=TR.sBend(tau), R=TR.sRad(tau)*(P?0.62:1), len=lerp(2.9*HW,2*Math.PI*R,bend);
+    const x=P?0.5:TR.sX(tau), y=P?lerp(0.3,0.25,seg(tau,21.4,23)):TR.sY(tau);
+    const turn=TR.cRoll(tau)*(1-seg(tau,18.2,19.6)), at=M.chain(M.tr(wx(x),wy(y),0),M.rx(TR.sTilt(tau)));
+    if(tau<22.5) cable(CAB,{M:M.chain(at,M.tr(0,-R*bend,0),M.rz(turn)),len,bend:bend*2*Math.PI,tube:TR.sTube(tau)*(P?0.75:1),wave:TR.sWave(tau),
+      piece:TR.sPiece(tau),tint:0.5,twist:3,alpha:TR.sAlpha(tau)*0.5});
+    if(tau>19.5) glow2=[x*W,(y-R/(2*HH))*H,0.55*seg(tau,19.6,19.9)*(1-seg(tau,20.1,21)),0.012]; // the two ends meet
+    if(tau>21.4) out.push({set:IRIS,mode:2,M:at,p0:[R,R+TR.dLen(tau)*(P?0.62:1),0.25,0.4],p1:[0,0,0,0],rev:1.05,
+      fill:lerp(0.45,1,seg(tau,21.6,23)),alpha:TR.dAlpha(tau),cut:[-1,1,1,0],width:1.6,beads:0});
   }
   return {objs:out, glow, glow2, bokeh:(still?1:seg(introT,0.9,1.8))*(1-seg(tau,3.3,4.6))};
 }
@@ -425,9 +424,9 @@ function drawObj(o){
   if(o.alpha<=0.003) return;
   gl.useProgram(pS); setCommon(pS,o);
   gl.uniform1f(pS.u.uRevFrom,o.revFrom||0); gl.uniform1f(pS.u.uFill,o.fill); gl.uniform1f(pS.u.uAlpha,o.alpha);
-  gl.uniform1f(pS.u.uWidth,o.width); gl.uniform1f(pS.u.uFocus,o.focus||CAMZ); gl.uniform1f(pS.u.uDof,o.mode===1?1.2:2.2);
+  gl.uniform1f(pS.u.uWidth,o.width); gl.uniform1f(pS.u.uFocus,o.focus||CAMZ); gl.uniform1f(pS.u.uDof,o.mode===1||o.mode===3?1.2:2.2);
   gl.uniform3fv(pS.u.uHi,C_HI); gl.uniform3fv(pS.u.uMid,C_MID); gl.uniform3fv(pS.u.uDeep,C_DEEP);
-  gl.bindVertexArray(o.set.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,(SEG+1)*2,Math.ceil(o.set.n*detail()));
+  gl.bindVertexArray(o.set.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,(o.set.segs+1)*2,Math.ceil(o.set.n*detail()));
   if(o.beads>0.01&&o.set.vaoB){
     gl.useProgram(pB); setCommon(pB,o);
     gl.uniform1f(pB.u.uAlpha,o.beads*o.alpha); gl.uniform3fv(pB.u.uHi,C_HI);

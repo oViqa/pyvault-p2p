@@ -5,18 +5,15 @@ import { clamp, createScene, eo, lerp, seg, track } from "./scene.js";
 
 const $ = (s) => document.querySelector(s);
 
-// Scroll position (in story units) to film time. Pauses of the film are shortened.
-const STORY = [0, 2.5, 3, 10.5, 11.1, 18];
-const FILM = [3.2, 5.7, 7, 14.5, 15.7, 22.6];
-const END = STORY.at(-1);
+// Scroll position (in story units) to film time. The film slows down where there is text to read.
+const PACE = [
+  [-2, 1.2], [0, 3.2], [2.5, 5.7], [4.3, 7], [6.9, 9.6], [10.1, 12.2], [12.3, 14.4], [14.3, 15.6],
+  [15.9, 17], [18.3, 18.3], [20.1, 19.9], [22.3, 21.3], [25.9, 25.4], [28, 27.5],
+];
+const END = 25.9;
 const UNIT = .22; // one story unit, in window heights
-export const CHAPTER = { start: 0, room: 2.7, safety: 10.8, dashboard: END };
-
-function film(s) {
-  let i = 0;
-  while (i < STORY.length - 2 && s > STORY[i + 1]) i++;
-  return lerp(FILM[i], FILM[i + 1], clamp((s - STORY[i]) / (STORY[i + 1] - STORY[i])));
-}
+const film = track(PACE);
+export const CHAPTER = { start: 0, room: 3.6, key: 9.2, safety: 13.6, sealed: 17.4, whole: 21.4, dashboard: END };
 
 // Titles resolve from left to right. Only titles: a code must never appear scrambled.
 const GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -109,15 +106,18 @@ class Block {
   }
 }
 
-const ARRIVE = track([[19.3, 0], [20.2, 1]]);
-const RISE = track([[19.3, 0], [20.2, .45], [21.4, .85], [22.6, 1]]);
+const ARRIVE = track([[22.1, 0], [23, 1]]);
+const RISE = track([[22.1, 0], [23, .45], [24.2, .85], [25.4, 1]]);
 
 export class Reel {
   #scene = createScene($("#gl"));
   #hero = new Block("#hero", { leave: 3.2, gone: 3.95, lift: .75 });
   #blocks = [
     new Block("#room", { from: 4.8, leave: 7, gone: 7.95, lift: .75 }),
-    new Block("#safety", { from: 14, leave: 15.75, gone: 16.45, lift: .6 }),
+    new Block("#key", { from: 10.2, leave: 12.2, gone: 13, lift: .3 }),
+    new Block("#safety", { from: 14, leave: 15.5, gone: 16.1, lift: .6 }),
+    new Block("#sealed", { from: 16.7, leave: 18.3, gone: 19, lift: .3 }),
+    new Block("#whole", { from: 19.6, leave: 21.3, gone: 22, lift: .6 }),
   ];
   #wrap = $("#dash-wrap");
   #dash = $("#dash");
@@ -164,8 +164,8 @@ export class Reel {
   // Move to a chapter. The film plays on the way, in at most two seconds.
   go(to) {
     if (this.still) {
-      const target = { 0: "#hero", 2.7: "#room", 10.8: "#safety" }[to] ?? "#dash-wrap";
-      $(target).scrollIntoView({ behavior: "instant" });
+      const name = Object.keys(CHAPTER).find((key) => CHAPTER[key] === to);
+      $({ start: "#hero", dashboard: "#dash-wrap" }[name] ?? `#${name}`).scrollIntoView({ behavior: "instant" });
       return;
     }
     const far = Math.abs(to - this.#at);
@@ -236,15 +236,15 @@ export class Reel {
   #raise(tau, goal) {
     const up = RISE(tau);
     this.#wrap.style.opacity = ARRIVE(tau);
-    this.#wrap.style.visibility = tau > 19.3 || goal > 22 ? "visible" : "hidden";
-    this.#wrap.inert = tau < 21 && goal < 22;
+    this.#wrap.style.visibility = tau > 22.1 || goal > 25 ? "visible" : "hidden";
+    this.#wrap.inert = tau < 23.8 && goal < 25;
     this.#dash.style.transform = up === 1 ? "none"
       : `translate3d(0,${(1 - up) * innerHeight * .62}px,0) rotateX(${(1 - up) * 48}deg)`;
   }
 
   // The ring behind the dashboard does not move, so nothing is drawn again while a file travels.
   #paint(tau, intro, shift, now, gap) {
-    const calm = this.still || (tau >= 18.6 && intro > 3);
+    const calm = this.still || (tau >= 23 && intro > 3);
     const key = calm ? `${tau}` : "";
     if (!this.#scene.ready || (key && key === this.#drawn)) return;
     this.#drawn = key;

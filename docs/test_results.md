@@ -192,7 +192,7 @@ not rerun):
 
 | Check | Result |
 |---|---|
-| All Python tests, in parallel parts (slow, browser and MongoDB tests included) | PASS: 490 (31 browser + 20 + 106 + 332 + 1 slow), after the security fixes |
+| All Python tests, in parallel parts (slow, browser and MongoDB tests included) | PASS: 499 (36 browser + 43 + 420, slow test included), after the security review and the three new scenes |
 | JavaScript tests, ruff check, ruff format, mypy, bandit | PASS |
 | Every screen at 1440 x 860 and 390 x 800, and with reduced motion at 1440 x 860 | looked at in screenshots, by Claude Code |
 | Frame rate of the film at 8 places, headless Chrome **without a graphics card**, smallest picture | 57 to 61 FPS at five places; 42 on the title, 19 and 15 in the room-code part |

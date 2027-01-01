@@ -63,8 +63,10 @@ header nav button:hover { opacity: 1; }
 .eyebrow i { width: 13px; height: 13px; border: 2px solid var(--pink); border-radius: 50%; }
 .eyebrow [data-line] { min-height: 1.45em; }
 #hero { top: 50%; margin-top: -205px; }
-#room { top: 50%; margin-top: 40px; }
-#room h2, #safety h2 { font-size: clamp(32px, 4vw, 58px); }
+#room, #key, #sealed { top: 50%; margin-top: 40px; }
+#whole { top: 50%; margin-top: -150px; }
+.block h2 { font-size: clamp(32px, 4vw, 58px); }
+.block .link { display: table; margin-top: 12px; padding-left: 0; }
 #safety { inset: auto 0 7vh; width: auto; text-align: center; }
 #safety::before { inset: -50px 20%; }
 #safety .eyebrow { justify-content: center; }
@@ -232,12 +234,12 @@ code { display: block; margin-top: 10px; font: 15px/1.6 ui-monospace, monospace;
   .nav-end { gap: 6px; }
   .pill.small { min-height: 40px; padding: 0 13px; font-size: 14px; }
   .block { right: var(--edge); width: auto; }
-  #hero, #room, #safety { inset: auto var(--edge) 9vh; margin: 0; text-align: left; }
+  #hero, #room, #key, #safety, #sealed, #whole { inset: auto var(--edge) 9vh; margin: 0; text-align: left; }
   #safety .eyebrow { justify-content: start; }
   #safety .p { margin-left: 0; }
   .block::before, #safety::before { inset: -60px -40px -12vh; background: linear-gradient(transparent, rgb(21 10 53 / .84) 22%); }
   h1, .block h1 { font-size: clamp(28px, 8.2vw, 60px); }
-  #room h2, #safety h2 { font-size: clamp(28px, 8vw, 56px); }
+  .block h2 { font-size: clamp(28px, 8vw, 56px); }
   #dash-wrap { inset: 70px 10px 10px; }
   #dash { height: 100%; border-radius: 20px; }
 }

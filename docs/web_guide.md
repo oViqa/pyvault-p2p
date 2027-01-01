@@ -44,7 +44,7 @@ Chrome has been tested. Files: one at a time, up to 50 MiB.
 
 ## The first page
 
-Scrolling plays a film of light fibres forwards and backwards: the title, the room code, the safety code,
+Scrolling plays a film of light fibres forwards and backwards: the title, the room code, the key, the safety code, the encrypted pieces, the fingerprint,
 then the **dashboard**. The header buttons fly straight to a chapter or to the dashboard. `js/reel.js` turns the
 scroll position into a moment of the film; `js/scene.js` draws it with WebGL 2. The animation is adapted from
 a page supplied by Hiba, with our colours and text. It is decoration: without WebGL the page works the same. When frames

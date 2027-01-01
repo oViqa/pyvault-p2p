@@ -568,3 +568,28 @@ async def test_a_strange_error_code_is_still_an_error(browser: Browser) -> None:
     await a.join("123456")
     await until(a, FAILED)
     assert await a.text("failed-title") == "The service refused"
+
+
+async def test_the_film_tells_a_transfer_in_order(browser: Browser) -> None:
+    a = await browser.tab()
+    size = {"width": 1280, "height": 800, "deviceScaleFactor": 1, "mobile": False}
+    await a.call("Emulation.setDeviceMetricsOverride", **size)
+    seen = await a.js("""(async () => {
+        const seen = [], track = document.getElementById("track").offsetHeight - innerHeight;
+        for (let i = 0; i <= 60; i++) {
+            scrollTo(0, track * i / 60);
+            await new Promise((r) => setTimeout(r, 120));
+            const on = [...document.querySelectorAll(".block")]
+                .filter((b) => b.style.visibility === "visible").map((b) => b.id);
+            if (on.length > 1) return ["two at once", ...on];
+            if (on.length && on[0] !== seen.at(-1)) seen.push(on[0]);
+        }
+        return seen;
+    })()""")
+    assert seen == ["hero", "room", "key", "safety", "sealed", "whole"]
+    assert not await a.js(DASHBOARD_HIDDEN)
+    await a.js("scrollTo(0, 17.4 * .22 * innerHeight)")
+    await until(a, "document.getElementById('sealed').style.visibility === 'visible'")
+    await a.js("document.querySelector('#sealed [data-open=trust]').click()")
+    await a.wait("trust")
+    await until(a, SETTLED)
